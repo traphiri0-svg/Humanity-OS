@@ -1,0 +1,161 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HUMANITY OS | IMPACTLINK ONE</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,sans-serif;background:#f4f6fa;color:#17243a}
+header{background:#101d35;color:white;padding:22px}
+header h1{margin:0;font-size:25px}
+header p{color:#b8c7dc;margin-bottom:0}
+nav{display:flex;gap:9px;overflow-x:auto;background:#fff;padding:12px}
+nav button{border:0;background:#edf1f7;padding:11px 15px;border-radius:8px;white-space:nowrap;cursor:pointer}
+nav button.active{background:#193b69;color:white}
+main{padding:20px;max-width:1100px;margin:auto}
+h2{font-size:23px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:13px}
+.card{background:white;padding:19px;border-radius:12px;box-shadow:0 2px 9px #17243a0d}
+.card strong{display:block;font-size:27px;margin-top:10px;color:#174b83}
+.panel{background:white;padding:20px;border-radius:12px;margin-top:18px}
+input,select,textarea{width:100%;padding:12px;border:1px solid #d4dce7;border-radius:7px;margin:7px 0 14px;font:inherit}
+.action{background:#1762a5;color:white;border:0;padding:12px 18px;border-radius:7px;cursor:pointer}
+.item{padding:13px 0;border-bottom:1px solid #e7ebf1}
+.muted{color:#65748a;font-size:13px}
+.hidden{display:none}
+footer{text-align:center;padding:25px;color:#718096}
+</style>
+</head>
+<body>
+<header>
+<h1>HUMANITY OS</h1>
+<p>IMPACTLINK ONE | Connecting people, resources and impact.</p>
+</header>
+
+<nav>
+<button class="active" onclick="show('dashboard',this)">Dashboard</button>
+<button onclick="show('needs',this)">Community Needs</button>
+<button onclick="show('resources',this)">Resources</button>
+<button onclick="show('matching',this)">Smart Matching</button>
+<button onclick="show('impact',this)">Impact Reports</button>
+</nav>
+
+<main>
+<section id="dashboard">
+<h2>Global Impact Dashboard</h2>
+<p class="muted">Your impact coordination overview.</p>
+<div class="cards">
+<div class="card">Community Needs<strong id="needCount">0</strong></div>
+<div class="card">Available Resources<strong id="resourceCount">0</strong></div>
+<div class="card">Suggested Matches<strong id="matchCount">0</strong></div>
+<div class="card">Verified Outcomes<strong id="outcomeCount">0</strong></div>
+</div>
+<div class="panel">
+<h3>Welcome to IMPACTLINK ONE</h3>
+<p>Coordinate humanitarian assistance, employment, essential resources and disaster response from one platform.</p>
+<p class="muted">Prototype version 0.1 | Demonstration environment</p>
+</div>
+</section>
+
+<section id="needs" class="hidden">
+<h2>Community Needs</h2>
+<div class="panel">
+<h3>Register a community need</h3>
+<form id="needForm">
+<label>Need title</label><input id="needTitle" required placeholder="e.g. Food parcels">
+<label>Category</label>
+<select id="needCategory"><option>Food</option><option>Employment</option><option>Emergency</option><option>Education</option><option>Other</option></select>
+<label>Quantity</label><input id="needQuantity" type="number" min="1" required>
+<label>Location</label><input id="needLocation" required placeholder="Town or area">
+<button class="action">Register need</button>
+</form>
+</div>
+<div class="panel"><h3>Registered needs</h3><div id="needList">No needs registered yet.</div></div>
+</section>
+
+<section id="resources" class="hidden">
+<h2>Available Resources</h2>
+<div class="panel">
+<h3>Register a resource</h3>
+<form id="resourceForm">
+<label>Resource name</label><input id="resourceTitle" required placeholder="e.g. Food parcels">
+<label>Category</label>
+<select id="resourceCategory"><option>Food</option><option>Employment</option><option>Transport</option><option>Supplies</option><option>Other</option></select>
+<label>Quantity</label><input id="resourceQuantity" type="number" min="1" required>
+<label>Location</label><input id="resourceLocation" required>
+<button class="action">Add resource</button>
+</form>
+</div>
+<div class="panel"><h3>Registered resources</h3><div id="resourceList">No resources registered yet.</div></div>
+</section>
+
+<section id="matching" class="hidden">
+<h2>Smart Matching</h2>
+<div class="panel">
+<p>Compare community needs with available resources by category and location.</p>
+<button class="action" onclick="matchResources()">Find matches</button>
+<div id="matchList"></div>
+</div>
+</section>
+
+<section id="impact" class="hidden">
+<h2>Impact Reports</h2>
+<div class="panel">
+<h3>Current prototype statistics</h3>
+<p id="report">No activity recorded yet.</p>
+<p class="muted">Only registered demonstration records are counted. No outcomes are automatically marked as verified.</p>
+</div>
+</section>
+</main>
+
+<footer>HUMANITY OS TECHNOLOGIES | IMPACTLINK ONE</footer>
+
+<script>
+let needs=[];
+let resources=[];
+function show(id,button){
+document.querySelectorAll('main section').forEach(s=>s.classList.add('hidden'));
+document.getElementById(id).classList.remove('hidden');
+document.querySelectorAll('nav button').forEach(b=>b.classList.remove('active'));
+button.classList.add('active');
+}
+function update(){
+document.getElementById('needCount').textContent=needs.length;
+document.getElementById('resourceCount').textContent=resources.length;
+document.getElementById('matchCount').textContent=0;
+document.getElementById('outcomeCount').textContent=0;
+document.getElementById('needList').innerHTML=needs.map(n=>`<div class="item"><b>${escapeText(n.title)}</b><br>${escapeText(n.category)} | ${n.quantity} | ${escapeText(n.location)}<br><span class="muted">Status: Open</span></div>`).join('')||'No needs registered yet.';
+document.getElementById('resourceList').innerHTML=resources.map(r=>`<div class="item"><b>${escapeText(r.title)}</b><br>${escapeText(r.category)} | ${r.quantity} | ${escapeText(r.location)}</div>`).join('')||'No resources registered yet.';
+document.getElementById('report').textContent=needs.length+' needs and '+resources.length+' resources recorded in this browser prototype.';
+}
+function escapeText(value){
+return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+document.getElementById('needForm').addEventListener('submit',e=>{
+e.preventDefault();
+needs.push({title:needTitle.value,category:needCategory.value,quantity:needQuantity.value,location:needLocation.value});
+e.target.reset();update();
+});
+document.getElementById('resourceForm').addEventListener('submit',e=>{
+e.preventDefault();
+resources.push({title:resourceTitle.value,category:resourceCategory.value,quantity:resourceQuantity.value,location:resourceLocation.value});
+e.target.reset();update();
+});
+function matchResources(){
+let found=0;
+let output='';
+needs.forEach(n=>{
+resources.filter(r=>r.category===n.category && r.location.toLowerCase()===n.location.toLowerCase()).forEach(r=>{
+found++;
+output+=`<div class="item"><b>${escapeText(n.title)}</b> could match <b>${escapeText(r.title)}</b><br><span class="muted">Category and location match. Human review required.</span></div>`;
+});
+});
+document.getElementById('matchCount').textContent=found;
+document.getElementById('matchList').innerHTML=output||'<p>No matching resources found yet.</p>';
+}
+update();
+</script>
+</body>
+</html>
