@@ -67,7 +67,7 @@ function App() {
     event.preventDefault(); setBusy(true); setMessage('');
     try {
       if (authMode === 'signup') {
-        const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { display_name: displayName } } });
+        const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { display_name: displayName }, emailRedirectTo: window.location.origin } });
         if (error) throw error;
         if (!data.session) setMessage('Account created. Check your email to confirm your address, then sign in.');
       } else {
