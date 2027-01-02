@@ -1009,93 +1009,99 @@ async function createEvidence(e) {
               )}
 
               
-{(activeTab === 'overview' || activeTab === 'evidence') && (
-  <section className="panel resource-panel">
-    <div className="panel-head">
-      <div>
-        <h2>Evidence & outcomes</h2>
-        <p className="muted">
-          Track proof of delivery and verified impact.
-        </p>
-      </div>
+              {(activeTab === 'overview' || activeTab === 'evidence') && (
+                <section className="panel resource-panel">
+                  <div className="panel-head">
+                    <div>
+                      <h2>Evidence & outcomes</h2>
+                      <p className="muted">
+                        Track proof of delivery and verified impact.
+                      </p>
+                    </div>
 
-      <button
-        className="primary"
-        onClick={() => setShowEvidence(true)}
-      >
-        <Plus size={15} /> Add evidence
-      </button>
-    </div>
+                    <button
+                      className="primary"
+                      onClick={() => setShowEvidence(true)}
+                    >
+                      <Plus size={15} /> Add evidence
+                    </button>
+                  </div>
 
-    <div className="stats">
-      <Stat
-        icon={<FileCheck2 />}
-        label="Total evidence"
-        value={evidenceList.length}
-      />
-      <Stat
-        icon={<Activity />}
-        label="Pending verification"
-        value={evidenceList.filter(
-          ev => ev.verification_status === 'pending'
-        ).length}
-      />
-      <Stat
-        icon={<BadgeCheck />}
-        label="Verified evidence"
-        value={evidenceList.filter(
-          ev => ev.verification_status === 'verified'
-        ).length}
-      />
-      <Stat
-        icon={<AlertCircle />}
-        label="Rejected evidence"
-        value={evidenceList.filter(
-          ev => ev.verification_status === 'rejected'
-        ).length}
-      />
-    </div>
+                  <div className="stats">
+                    <Stat
+                      icon={<FileCheck2 />}
+                      label="Total evidence"
+                      value={evidenceList.length}
+                    />
 
-    {evidenceList.length === 0 ? (
-      <p className="empty">No evidence records yet.</p>
-    ) : evidenceList.map(ev => {
-      const assignment = assignments.find(
-        item => String(item.id) === String(ev.assignment_id)
-      );
+                    <Stat
+                      icon={<Activity />}
+                      label="Pending verification"
+                      value={evidenceList.filter(
+                        ev => ev.verification_status === 'pending'
+                      ).length}
+                    />
 
-      return (
-        <article className="need" key={ev.id}>
-          <div>
-            <b>{ev.title || 'Untitled evidence'}</b>
+                    <Stat
+                      icon={<BadgeCheck />}
+                      label="Verified evidence"
+                      value={evidenceList.filter(
+                        ev => ev.verification_status === 'verified'
+                      ).length}
+                    />
 
-            <span>
-              Outcome: {statusLabel(ev.outcome_status)}
-            </span>
+                    <Stat
+                      icon={<AlertCircle />}
+                      label="Rejected evidence"
+                      value={evidenceList.filter(
+                        ev => ev.verification_status === 'rejected'
+                      ).length}
+                    />
+                  </div>
 
-            <small>
-              Assignment: {assignment?.title || 'No assignment linked'}
-            </small>
+                  {evidenceList.length === 0 ? (
+                    <p className="empty">
+                      No evidence records yet.
+                    </p>
+                  ) : evidenceList.map(ev => {
+                    const assignment = assignments.find(
+                      item => String(item.id) === String(ev.assignment_id)
+                    );
 
-            {ev.description && (
-              <small>{ev.description}</small>
-            )}
-          </div>
+                    return (
+                      <article className="need" key={ev.id}>
+                        <div>
+                          <b>{ev.title || 'Untitled evidence'}</b>
 
-          <span className="status">
-            {statusLabel(ev.verification_status)}
-          </span>
-        </article>
-      );
-    })}
-  </section>
-)}
+                          <span>
+                            Outcome: {statusLabel(ev.outcome_status)}
+                          </span>
 
-</>
-          <footer>
-            HUMANITY OS · IMPACTLINK ONE
-            <span>Version 1.2 · Coordination platform</span>
-          </footer>
-        </div>
+                          <small>
+                            Assignment: {assignment?.title || 'No assignment linked'}
+                          </small>
+
+                          {ev.description && (
+                            <small>{ev.description}</small>
+                          )}
+                        </div>
+
+                        <span className="status">
+                          {statusLabel(ev.verification_status)}
+                        </span>
+                      </article>
+                    );
+                  })}
+                </section>
+              )}
+
+              <footer>
+                HUMANITY OS · IMPACTLINK ONE
+                <span>Version 1.2 · Coordination platform</span>
+              </footer>
+            </>
+          )}
+                  </div>
       </main>
 
       {showCreate && (
