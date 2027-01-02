@@ -399,72 +399,76 @@ async function loadWorkspace() {
     }
   }
 
-  async function createAllocation(e) {
-    e.preventDefault();
+ async function createAllocation(e) {
+  e.preventDefault();
 
-    if (!organisation) return;
+  if (!organisation) return;
 
-    const amount = Number(allocQty);
+  const amount = Number(allocQty);
 
-    if (!allocNeedId || !allocResourceId) {
-      notify('Select a need and a resource.', 'error');
-      return;
-    }
-
-    if (!Number.isInteger(amount) || amount < 1) {
-      notify('Enter a valid whole-number quantity.', 'error');
-      return;
-    }
-
-    const selectedNeed = needs.find(
-      item => String(item.id) === String(allocNeedId)
-    );
-
-    const selectedResource = resources.find(
-      item => String(item.id) === String(allocResourceId)
-    );
-
-    if (!selectedNeed || !selectedResource) {
-      notify('The selected need or resource is unavailable.', 'error');
-      return;
-    }
-
-    if (selectedResource.availability_status !== 'available') {
-      notify('This resource is not currently available.', 'error');
-      return;
-    }
-
-    setBusy(true);
-    setMessage('');
-
-    try {
-      const { error } = await supabase
-        .from('allocations')
-        .insert({
-          need_id: selectedNeed.id,
-          resource_id: selectedResource.id,
-          quantity: amount,
-          status: 'allocated',
-          notes: allocNotes.trim() || null
-        });
-
-      if (error) throw error;
-
-      setShowAllocation(false);
-      setAllocNeedId('');
-      setAllocResourceId('');
-      setAllocQty('1');
-      setAllocNotes('');
-
-      await loadWorkspace();
-
-      notify('Resource allocation saved successfully.', 'success');
-    } catch (error) {
-      notify(error.message || 'Could not save allocation.', 'error');
-    } finally {
-      setBusy(false);
-    }
+  if (!allocNeedId || !allocResourceId) {
+    notify('Select a need and a resource.', 'error');
+    return;
   }
+
+  if (!Number.isInteger(amount) || amount < 1) {
+    notify('Enter a valid whole-number quantity.', 'error');
+    return;
+  }
+
+  const selectedNeed = needs.find(
+    item => String(item.id) === String(allocNeedId)
+  );
+
+  const selectedResource = resources.find(
+    item => String(item.id) === String(allocResourceId)
+  );
+
+  if (!selectedNeed || !selectedResource) {
+    notify('Selected need or resource could not be found.', 'error');
+    return;
+  }
+
+  if (selectedResource.availability_status !== 'available') {
+    notify('This resource is not currently available.', 'error');
+    return;
+  }
+
+  setBusy(true);
+  setMessage('');
+
+  try {
+    const { error } = await supabase
+      .from('allocations')
+      .insert({
+        need_id: selectedNeed.id,
+        resource_id: selectedResource.id,
+        quantity: amount,
+        status: 'allocated',
+        notes: allocNotes.trim() || null
+      });
+
+    if (error) throw error;
+
+    setAllocNeedId('');
+    setAllocResourceId('');
+    setAllocQty('1');
+    setAllocNotes('');
+    setShowAllocation(false);
+
+    await loadWorkspace();
+
+    notify('Resource allocated successfully.', 'success');
+  } catch (error) {
+    notify(
+      error.message || 'Could not save allocation.',
+      'error'
+    );
+  } finally {
+    setBusy(false);
+  }
+}
+
 
 async function createEvidence(e) {
   e.preventDefault();
