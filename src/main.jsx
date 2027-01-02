@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import {
   Activity, BadgeCheck, ClipboardList, FileCheck2,
   HeartHandshake, LogOut, Package, Plus, RefreshCw,
-  ShieldCheck, Users, X, Menu, AlertCircle
+  ShieldCheck, Users, X, Menu, AlertCircle, BriefcaseBusiness
 } from 'lucide-react';
 import { isSupabaseConfigured, supabase } from './supabase.js';
 import './styles.css';
@@ -39,16 +39,17 @@ function App() {
   const [needs, setNeeds] = useState([]);
   const [resources, setResources] = useState([]);
   const [donors, setDonors] = useState([]);
+  const [assignments, setAssignments] = useState([]);
   const [evidenceList, setEvidenceList] = useState([]);
 
   const [activeTab, setActiveTab] = useState('overview');
   const [filter, setFilter] = useState('all');
+  const [mobileMenu, setMobileMenu] = useState(false);
 
   const [showCreate, setShowCreate] = useState(false);
   const [showDonor, setShowDonor] = useState(false);
   const [showResource, setShowResource] = useState(false);
   const [showEvidence, setShowEvidence] = useState(false);
-  const [mobileMenu, setMobileMenu] = useState(false);
 
   // Need form
   const [title, setTitle] = useState('');
@@ -73,8 +74,8 @@ function App() {
   const [resDonorId, setResDonorId] = useState('');
   const [resDesc, setResDesc] = useState('');
 
-  // Evidence form
-  const [evNeedId, setEvNeedId] = useState('');
+  // Evidence form: evidence must belong to an existing assignment.
+  const [evAssignmentId, setEvAssignmentId] = useState('');
   const [evTitle, setEvTitle] = useState('');
   const [evDesc, setEvDesc] = useState('');
   const [evOutcome, setEvOutcome] = useState('delivered');
@@ -91,7 +92,6 @@ function App() {
 
     async function checkSession() {
       const { data, error } = await supabase.auth.getSession();
-
       if (!mounted) return;
 
       if (error) {
@@ -105,9 +105,7 @@ function App() {
     checkSession();
 
     const { data } = supabase.auth.onAuthStateChange(
-      (_event, newSession) => {
-        setSession(newSession);
-      }
+      (_event, newSession) => setSession(newSession)
     );
 
     return () => {
@@ -120,13 +118,18 @@ function App() {
     if (session?.user) {
       loadWorkspace();
     } else {
-      setOrganisation(null);
-      setNeeds([]);
-      setResources([]);
-      setDonors([]);
-      setEvidenceList([]);
+      clearWorkspace();
     }
   }, [session?.user?.id]);
+
+  function clearWorkspace() {
+    setOrganisation(null);
+    setNeeds([]);
+    setResources([]);
+    setDonors([]);
+    setAssignments([]);
+    setEvidenceList([]);
+  }
 
   async function loadWorkspace() {
     if (!supabase || !session?.user) return;
@@ -148,20 +151,15 @@ function App() {
       );
 
       if (!ids.length) {
-        setOrganisation(null);
-        setNeeds([]);
-        setResources([]);
-        setDonors([]);
-        setEvidenceList([]);
+        clearWorkspace();
         return;
       }
 
-      const { data: orgs, error: orgError } =
-        await supabase
-          .from('organisations')
-          .select('id, name, organisation_type, country, created_at')
-          .in('id', ids)
-          .order('created_at', { ascending: true });
+      const { data: orgs, error: orgError } = await supabase
+        .from('organisations')
+        .select('id, name, organisation_type, country, created_at')
+        .in('id', ids)
+        .order('created_at', { ascending: true });
 
       if (orgError) throw orgError;
 
@@ -169,10 +167,7 @@ function App() {
       setOrganisation(org);
 
       if (!org) {
-        setNeeds([]);
-        setResources([]);
-        setDonors([]);
-        setEvidenceList([]);
+        clearWorkspace();
         return;
       }
 
@@ -192,26 +187,33 @@ function App() {
           .eq('organisation_id', org.id)
           .order('created_at', { ascending: false }),
 
+        // Assignments received by this organisation.
+        supabase.from('assignments')
+          .select('*')
+          .eq('assigned_organisation_id', org.id)
+          .order('created_at', { ascending: false }),
+
         supabase.from('evidence')
           .select('*')
           .eq('organisation_id', org.id)
           .order('created_at', { ascending: false })
       ]);
 
-      const labels = ['Needs', 'Resources', 'Donors', 'Evidence'];
+      const labels = [
+        'Needs', 'Resources', 'Donors', 'Assignments', 'Evidence'
+      ];
 
       results.forEach((result, index) => {
         if (result.error) {
-          throw new Error(
-            `${labels[index]}: ${result.error.message}`
-          );
+          throw new Error(`${labels[index]}: ${result.error.message}`);
         }
       });
 
       setNeeds(results[0].data || []);
       setResources(results[1].data || []);
       setDonors(results[2].data || []);
-      setEvidenceList(results[3].data || []);
+      setAssignments(results[3].data || []);
+      setEvidenceList(results[4].data || []);
 
     } catch (error) {
       notify(error.message || 'Could not load workspace.', 'error');
@@ -222,7 +224,6 @@ function App() {
 
   async function authenticate(e) {
     e.preventDefault();
-
     if (!supabase) return;
 
     setBusy(true);
@@ -247,17 +248,13 @@ function App() {
             : 'Account created. Check your email to confirm.',
           'success'
         );
-
       } else {
-        const { error } =
-          await supabase.auth.signInWithPassword({
-            email: email.trim(),
-            password
-          });
-
+        const { error } = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password
+        });
         if (error) throw error;
       }
-
     } catch (error) {
       notify(error.message || 'Authentication failed.', 'error');
     } finally {
@@ -267,14 +264,12 @@ function App() {
 
   async function createOrganisation(e) {
     e.preventDefault();
-
     if (!supabase) return;
 
     setBusy(true);
     setMessage('');
 
     try {
-      // This RPC must accept p_name, p_type and p_country.
       const { error } = await supabase.rpc(
         'create_organisation_with_owner',
         {
@@ -287,15 +282,10 @@ function App() {
       if (error) throw error;
 
       setOrgName('');
-      notify('Organisation created successfully.', 'success');
-
       await loadWorkspace();
-
+      notify('Organisation created successfully.', 'success');
     } catch (error) {
-      notify(
-        error.message || 'Could not create organisation.',
-        'error'
-      );
+      notify(error.message || 'Could not create organisation.', 'error');
     } finally {
       setBusy(false);
     }
@@ -303,29 +293,23 @@ function App() {
 
   async function createNeed(e) {
     e.preventDefault();
-
     if (!organisation || !session?.user) return;
 
     setBusy(true);
     setMessage('');
 
     try {
-      const reference =
-        `IL-${Date.now().toString().slice(-8)}`;
-
-      const { error } = await supabase
-        .from('needs')
-        .insert({
-          reference_code: reference,
-          organisation_id: organisation.id,
-          mission,
-          title: title.trim(),
-          description: description.trim(),
-          general_location: location.trim(),
-          quantity_label: quantity.trim() || null,
-          priority,
-          created_by: session.user.id
-        });
+      const { error } = await supabase.from('needs').insert({
+        reference_code: `IL-${Date.now().toString().slice(-8)}`,
+        organisation_id: organisation.id,
+        mission,
+        title: title.trim(),
+        description: description.trim(),
+        general_location: location.trim(),
+        quantity_label: quantity.trim() || null,
+        priority,
+        created_by: session.user.id
+      });
 
       if (error) throw error;
 
@@ -337,9 +321,7 @@ function App() {
       setShowCreate(false);
 
       await loadWorkspace();
-
       notify('Need registered successfully.', 'success');
-
     } catch (error) {
       notify(error.message || 'Could not save need.', 'error');
     } finally {
@@ -349,23 +331,20 @@ function App() {
 
   async function createDonor(e) {
     e.preventDefault();
-
     if (!organisation) return;
 
     setBusy(true);
     setMessage('');
 
     try {
-      const { error } = await supabase
-        .from('donors')
-        .insert({
-          organisation_id: organisation.id,
-          name: donorName.trim(),
-          donor_type: donorType,
-          phone: donorPhone.trim() || null,
-          email: donorEmail.trim() || null,
-          location: donorLocation.trim() || null
-        });
+      const { error } = await supabase.from('donors').insert({
+        organisation_id: organisation.id,
+        name: donorName.trim(),
+        donor_type: donorType,
+        phone: donorPhone.trim() || null,
+        email: donorEmail.trim() || null,
+        location: donorLocation.trim() || null
+      });
 
       if (error) throw error;
 
@@ -376,9 +355,7 @@ function App() {
       setShowDonor(false);
 
       await loadWorkspace();
-
       notify('Donor registered successfully.', 'success');
-
     } catch (error) {
       notify(error.message || 'Could not save donor.', 'error');
     } finally {
@@ -388,7 +365,6 @@ function App() {
 
   async function createResource(e) {
     e.preventDefault();
-
     if (!organisation || !session?.user) return;
 
     setBusy(true);
@@ -396,24 +372,21 @@ function App() {
 
     try {
       const amount = Number(resQty);
-
       if (!Number.isFinite(amount) || amount <= 0) {
         throw new Error('Enter a valid resource quantity.');
       }
 
-      const { error } = await supabase
-        .from('resources')
-        .insert({
-          organisation_id: organisation.id,
-          title: resTitle.trim(),
-          resource_type: resType,
-          description: resDesc.trim() || `${amount} units`,
-          general_location: resLocation.trim(),
-          quantity_label: `${amount} units`,
-          availability_status: 'available',
-          donor_id: resDonorId || null,
-          created_by: session.user.id
-        });
+      const { error } = await supabase.from('resources').insert({
+        organisation_id: organisation.id,
+        title: resTitle.trim(),
+        resource_type: resType,
+        description: resDesc.trim() || `${amount} units`,
+        general_location: resLocation.trim(),
+        quantity_label: `${amount} units`,
+        availability_status: 'available',
+        donor_id: resDonorId || null,
+        created_by: session.user.id
+      });
 
       if (error) throw error;
 
@@ -424,9 +397,7 @@ function App() {
       setShowResource(false);
 
       await loadWorkspace();
-
       notify('Resource registered successfully.', 'success');
-
     } catch (error) {
       notify(error.message || 'Could not save resource.', 'error');
     } finally {
@@ -436,42 +407,53 @@ function App() {
 
   async function createEvidence(e) {
     e.preventDefault();
-
     if (!organisation) return;
 
     setBusy(true);
     setMessage('');
 
     try {
-      if (!evNeedId || !evTitle.trim()) {
-        throw new Error('Select a need and enter an evidence title.');
+      if (!evAssignmentId || !evTitle.trim()) {
+        throw new Error('Select an assignment and enter an evidence title.');
       }
 
-      const { error } = await supabase
-        .from('evidence')
-        .insert({
-          organisation_id: organisation.id,
-          need_id: evNeedId,
-          title: evTitle.trim(),
-          description: evDesc.trim() || null,
-          evidence_type: 'delivery_note',
-          outcome_status: evOutcome,
-          verification_status:
-            evOutcome === 'verified' ? 'verified' : 'pending'
-        });
+      const assignment = assignments.find(
+        item => String(item.id) === String(evAssignmentId)
+      );
+
+      if (!assignment) {
+        throw new Error('The selected assignment could not be found. Refresh and try again.');
+      }
+
+      if (!assignment.need_id) {
+        throw new Error('This assignment has no linked need. Correct the assignment record first.');
+      }
+
+      // IMPORTANT:
+      // assignment_id is required by the evidence table.
+      // need_id is taken from the selected assignment.
+      const { error } = await supabase.from('evidence').insert({
+        organisation_id: organisation.id,
+        assignment_id: assignment.id,
+        need_id: assignment.need_id,
+        title: evTitle.trim(),
+        description: evDesc.trim() || null,
+        evidence_type: 'delivery_note',
+        outcome_status: evOutcome,
+        verification_status:
+          evOutcome === 'verified' ? 'verified' : 'pending'
+      });
 
       if (error) throw error;
 
-      setEvNeedId('');
+      setEvAssignmentId('');
       setEvTitle('');
       setEvDesc('');
       setEvOutcome('delivered');
       setShowEvidence(false);
 
       await loadWorkspace();
-
       notify('Evidence saved successfully.', 'success');
-
     } catch (error) {
       notify(error.message || 'Could not save evidence.', 'error');
     } finally {
@@ -483,22 +465,23 @@ function App() {
     if (!organisation) return;
 
     setBusy(true);
+    setMessage('');
 
     try {
-      const resource = resources.find(r => r.id === resourceId);
+      const resource = resources.find(
+        item => item.id === resourceId
+      );
 
       if (!resource || resource.availability_status !== 'available') {
         throw new Error('This resource is no longer available.');
       }
 
-      const { error } = await supabase
-        .from('resource_matches')
-        .insert({
-          organisation_id: organisation.id,
-          need_id: needId,
-          resource_id: resourceId,
-          status: 'matched'
-        });
+      const { error } = await supabase.from('resource_matches').insert({
+        organisation_id: organisation.id,
+        need_id: needId,
+        resource_id: resourceId,
+        status: 'matched'
+      });
 
       if (error) throw error;
 
@@ -512,9 +495,7 @@ function App() {
       if (updateError) throw updateError;
 
       await loadWorkspace();
-
       notify('Resource matched successfully.', 'success');
-
     } catch (error) {
       notify(`Match failed: ${error.message}`, 'error');
     } finally {
@@ -524,7 +505,6 @@ function App() {
 
   async function signOut() {
     const { error } = await supabase.auth.signOut();
-
     if (error) notify(error.message, 'error');
   }
 
@@ -550,98 +530,63 @@ function App() {
   const navigation = [
     ['overview', 'Overview', Activity],
     ['needs', 'Needs & requests', ClipboardList],
+    ['assignments', 'Assignments', BriefcaseBusiness],
     ['resources', 'Resources', Package],
     ['donors', 'Donors', Users],
     ['evidence', 'Evidence & outcomes', FileCheck2]
   ];
 
-  if (!isSupabaseConfigured || !supabase) {
-    return <SetupScreen />;
-  }
+  if (!isSupabaseConfigured || !supabase) return <SetupScreen />;
 
   if (!session) {
     return (
       <div className="auth-shell">
         <div className="auth-card">
           <Brand />
-
           <p className="eyebrow">SECURE WORKSPACE ACCESS</p>
-
-          <h1>
-            {authMode === 'signin'
-              ? 'Welcome back.'
-              : 'Create your account.'}
-          </h1>
-
-          <p className="muted">
-            Sign in to access HUMANITY OS.
-          </p>
+          <h1>{authMode === 'signin' ? 'Welcome back.' : 'Create your account.'}</h1>
+          <p className="muted">Sign in to access HUMANITY OS.</p>
 
           <form onSubmit={authenticate} className="form-stack">
             {authMode === 'signup' && (
               <label>
                 Your name
-                <input
-                  required
-                  value={displayName}
+                <input required value={displayName}
                   onChange={e => setDisplayName(e.target.value)}
-                  autoComplete="name"
-                />
+                  autoComplete="name" />
               </label>
             )}
 
             <label>
               Email address
-              <input
-                type="email"
-                required
-                value={email}
+              <input type="email" required value={email}
                 onChange={e => setEmail(e.target.value)}
-                autoComplete="email"
-              />
+                autoComplete="email" />
             </label>
 
             <label>
               Password
-              <input
-                type="password"
-                required
-                minLength={8}
+              <input type="password" required minLength={8}
                 value={password}
                 onChange={e => setPassword(e.target.value)}
-                autoComplete={
-                  authMode === 'signin'
-                    ? 'current-password'
-                    : 'new-password'
-                }
-              />
+                autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} />
             </label>
 
             <button className="primary" disabled={busy}>
-              {busy
-                ? 'Please wait...'
-                : authMode === 'signin'
-                  ? 'Sign in'
-                  : 'Create account'}
+              {busy ? 'Please wait...' : authMode === 'signin' ? 'Sign in' : 'Create account'}
             </button>
           </form>
 
-          <button
-            className="link-button"
-            onClick={() => {
-              setAuthMode(
-                authMode === 'signin' ? 'signup' : 'signin'
-              );
-              setMessage('');
-            }}
-          >
+          <button className="link-button" onClick={() => {
+            setAuthMode(authMode === 'signin' ? 'signup' : 'signin');
+            setMessage('');
+          }}>
             {authMode === 'signin'
               ? 'New here? Create an account'
               : 'Already registered? Sign in'}
           </button>
 
           <Notice message={message} type={messageType} />
-
           <p className="safety">
             Protected by Supabase authentication and database policies.
           </p>
@@ -652,25 +597,22 @@ function App() {
 
   return (
     <div className="shell">
-
       <aside className={`sidebar ${mobileMenu ? 'open' : ''}`}>
         <Brand />
-
         <div className="nav-caption">WORKSPACE</div>
 
         {navigation.map(([id, label, Icon]) => (
-          <button
-            key={id}
+          <button key={id}
             className={`nav-current ${activeTab === id ? 'selected' : ''}`}
             onClick={() => {
               setActiveTab(id);
               setMobileMenu(false);
-            }}
-          >
+            }}>
             <Icon size={17} />
             {label}
             {id === 'resources' && ` (${resources.length})`}
             {id === 'donors' && ` (${donors.length})`}
+            {id === 'assignments' && ` (${assignments.length})`}
             {id === 'evidence' && ` (${evidenceList.length})`}
           </button>
         ))}
@@ -681,7 +623,6 @@ function App() {
             <b>Responsible impact</b>
             <p>Protect beneficiary information and maintain accountable records.</p>
           </div>
-
           <button className="logout" onClick={signOut}>
             <LogOut size={16} /> Sign out
           </button>
@@ -689,24 +630,15 @@ function App() {
       </aside>
 
       <main className="main">
-
         <header className="topbar">
-          <button
-            className="refresh"
-            onClick={() => setMobileMenu(!mobileMenu)}
-          >
+          <button className="refresh" onClick={() => setMobileMenu(!mobileMenu)}>
             <Menu size={19} />
           </button>
-
-          <span>
-            Workspace / <b>{statusLabel(activeTab)}</b>
-          </span>
-
+          <span>Workspace / <b>{statusLabel(activeTab)}</b></span>
           <span className="live-pill">SUPABASE CONNECTED</span>
         </header>
 
         <div className="page">
-
           <div className="welcome">
             <div>
               <p className="eyebrow">GLOBAL IMPACT COORDINATION</p>
@@ -727,7 +659,9 @@ function App() {
                 <button className="primary" onClick={() => setShowResource(true)}>
                   <Plus size={16} /> Register resource
                 </button>
-                <button className="primary" onClick={() => setShowEvidence(true)}>
+                <button className="primary"
+                  disabled={assignments.length === 0}
+                  onClick={() => setShowEvidence(true)}>
                   <Plus size={16} /> Add evidence
                 </button>
               </div>
@@ -739,7 +673,6 @@ function App() {
           {!organisation ? (
             <section className="panel setup-panel">
               <h2>Create your organisation workspace</h2>
-
               <p className="muted">
                 Your first organisation will be created with you as its owner.
               </p>
@@ -747,20 +680,14 @@ function App() {
               <form onSubmit={createOrganisation} className="form-stack">
                 <label>
                   Organisation name
-                  <input
-                    required
-                    value={orgName}
+                  <input required value={orgName}
                     onChange={e => setOrgName(e.target.value)}
-                    placeholder="HUMANITY OS Pilot"
-                  />
+                    placeholder="HUMANITY OS Pilot" />
                 </label>
 
                 <label>
                   Organisation type
-                  <select
-                    value={orgType}
-                    onChange={e => setOrgType(e.target.value)}
-                  >
+                  <select value={orgType} onChange={e => setOrgType(e.target.value)}>
                     <option value="ngo">NGO</option>
                     <option value="business">Business</option>
                     <option value="government">Government</option>
@@ -772,11 +699,8 @@ function App() {
 
                 <label>
                   Country
-                  <input
-                    required
-                    value={country}
-                    onChange={e => setCountry(e.target.value)}
-                  />
+                  <input required value={country}
+                    onChange={e => setCountry(e.target.value)} />
                 </label>
 
                 <button className="primary" disabled={busy}>
@@ -791,18 +715,12 @@ function App() {
                   <span className="muted">ORGANISATION</span>
                   <b>{organisation.name}</b>
                 </div>
-
                 <span className="status">
                   {statusLabel(organisation.organisation_type)}
                   {' · '}
                   {organisation.country || 'Country not set'}
                 </span>
-
-                <button
-                  className="refresh"
-                  onClick={loadWorkspace}
-                  disabled={busy}
-                >
+                <button className="refresh" onClick={loadWorkspace} disabled={busy}>
                   <RefreshCw size={15} /> Refresh
                 </button>
               </div>
@@ -812,6 +730,7 @@ function App() {
                 <Stat icon={<Activity />} label="Active requests" value={active} />
                 <Stat icon={<Package />} label="Available resources" value={available} />
                 <Stat icon={<Users />} label="Donors" value={donors.length} />
+                <Stat icon={<BriefcaseBusiness />} label="Assignments" value={assignments.length} />
                 <Stat icon={<BadgeCheck />} label="Verified outcomes" value={verified} />
                 <Stat icon={<FileCheck2 />} label="Evidence" value={evidenceList.length} />
               </div>
@@ -823,11 +742,7 @@ function App() {
                       <h2>Needs & requests</h2>
                       <p className="muted">Community coordination requests.</p>
                     </div>
-
-                    <select
-                      value={filter}
-                      onChange={e => setFilter(e.target.value)}
-                    >
+                    <select value={filter} onChange={e => setFilter(e.target.value)}>
                       <option value="all">All missions</option>
                       {missions.map(([value, label]) => (
                         <option key={value} value={value}>{label}</option>
@@ -837,29 +752,56 @@ function App() {
 
                   {filteredNeeds.length === 0 ? (
                     <div className="empty">No needs registered yet.</div>
-                  ) : (
-                    <div className="need-list">
-                      {filteredNeeds.map(item => (
-                        <article className="need" key={item.id}>
-                          <div>
-                            <b>{item.title}</b>
-                            <span>
-                              {item.reference_code} · {statusLabel(item.mission)} · {item.general_location}
-                            </span>
-                            <small>
-                              {item.quantity_label || 'Quantity not specified'}
-                              {' · Priority: '}
-                              {statusLabel(item.priority)}
-                            </small>
-                          </div>
+                  ) : filteredNeeds.map(item => (
+                    <article className="need" key={item.id}>
+                      <div>
+                        <b>{item.title}</b>
+                        <span>
+                          {item.reference_code} · {statusLabel(item.mission)} · {item.general_location}
+                        </span>
+                        <small>
+                          {item.quantity_label || 'Quantity not specified'}
+                          {' · Priority: '}{statusLabel(item.priority)}
+                        </small>
+                      </div>
+                      <span className="status">{statusLabel(item.status)}</span>
+                    </article>
+                  ))}
+                </section>
+              )}
 
-                          <span className="status">
-                            {statusLabel(item.status)}
-                          </span>
-                        </article>
-                      ))}
+              {(activeTab === 'overview' || activeTab === 'assignments') && (
+                <section className="panel resource-panel">
+                  <div className="panel-head">
+                    <div>
+                      <h2>Assignments</h2>
+                      <p className="muted">
+                        Work allocated to your organisation.
+                      </p>
                     </div>
-                  )}
+                  </div>
+
+                  {assignments.length === 0 ? (
+                    <p className="empty">
+                      No assignments are currently linked to this organisation.
+                      Evidence can only be submitted after an assignment exists.
+                    </p>
+                  ) : assignments.map(item => (
+                    <article className="need" key={item.id}>
+                      <div>
+                        <b>{item.title || 'Untitled assignment'}</b>
+                        <span>
+                          {needs.find(n => n.id === item.need_id)?.title || 'Linked need'}
+                        </span>
+                        <small>
+                          {item.instructions || 'No instructions provided'}
+                        </small>
+                      </div>
+                      <span className="status">
+                        {statusLabel(item.assignment_status)}
+                      </span>
+                    </article>
+                  ))}
                 </section>
               )}
 
@@ -912,8 +854,7 @@ function App() {
                         </span>
                         <small>
                           {item.quantity_label || 'Quantity not specified'}
-                          {' · '}
-                          {statusLabel(item.availability_status)}
+                          {' · '}{statusLabel(item.availability_status)}
                         </small>
 
                         {item.availability_status === 'available' && (
@@ -921,22 +862,16 @@ function App() {
                             {needs
                               .filter(n => !['closed', 'cancelled', 'verified'].includes(n.status))
                               .map(n => (
-                                <button
-                                  key={n.id}
-                                  className="refresh"
+                                <button key={n.id} className="refresh"
                                   disabled={busy}
-                                  onClick={() => matchResource(item.id, n.id)}
-                                >
+                                  onClick={() => matchResource(item.id, n.id)}>
                                   Match to: {n.title}
                                 </button>
                               ))}
                           </div>
                         )}
                       </div>
-
-                      <span className="status">
-                        {statusLabel(item.availability_status)}
-                      </span>
+                      <span className="status">{statusLabel(item.availability_status)}</span>
                     </article>
                   ))}
                 </section>
@@ -949,10 +884,18 @@ function App() {
                       <h2>Evidence & outcomes</h2>
                       <p className="muted">Track proof of delivery and impact.</p>
                     </div>
-                    <button className="primary" onClick={() => setShowEvidence(true)}>
+                    <button className="primary"
+                      disabled={assignments.length === 0}
+                      onClick={() => setShowEvidence(true)}>
                       <Plus size={15} /> Add evidence
                     </button>
                   </div>
+
+                  {assignments.length === 0 && (
+                    <p className="safety">
+                      An assignment must exist before evidence can be submitted.
+                    </p>
+                  )}
 
                   {evidenceList.length === 0 ? (
                     <p className="empty">No evidence records yet.</p>
@@ -967,10 +910,7 @@ function App() {
                         </span>
                         <small>{ev.description || ''}</small>
                       </div>
-
-                      <span className="status">
-                        {statusLabel(ev.outcome_status)}
-                      </span>
+                      <span className="status">{statusLabel(ev.outcome_status)}</span>
                     </article>
                   ))}
                 </section>
@@ -980,7 +920,7 @@ function App() {
 
           <footer>
             HUMANITY OS · IMPACTLINK ONE
-            <span>Version 1.0 · Coordination platform</span>
+            <span>Version 1.1 · Coordination platform</span>
           </footer>
         </div>
       </main>
@@ -991,25 +931,21 @@ function App() {
             <label>Request title
               <input required value={title} onChange={e => setTitle(e.target.value)} />
             </label>
-
             <label>Mission
               <select value={mission} onChange={e => setMission(e.target.value)}>
                 {missions.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
             </label>
-
             <label>Description
-              <textarea required rows="3" value={description} onChange={e => setDescription(e.target.value)} />
+              <textarea required rows="3" value={description}
+                onChange={e => setDescription(e.target.value)} />
             </label>
-
             <label>General location
               <input required value={location} onChange={e => setLocation(e.target.value)} />
             </label>
-
             <label>Quantity / scope
               <input value={quantity} onChange={e => setQuantity(e.target.value)} />
             </label>
-
             <label>Priority
               <select value={priority} onChange={e => setPriority(e.target.value)}>
                 <option value="low">Low</option>
@@ -1018,11 +954,9 @@ function App() {
                 <option value="urgent">Urgent</option>
               </select>
             </label>
-
             <p className="safety">
               Do not enter beneficiary names, identity numbers or sensitive personal information.
             </p>
-
             <button className="primary" disabled={busy}>
               {busy ? 'Saving...' : 'Save need'}
             </button>
@@ -1036,7 +970,6 @@ function App() {
             <label>Donor name
               <input required value={donorName} onChange={e => setDonorName(e.target.value)} />
             </label>
-
             <label>Donor type
               <select value={donorType} onChange={e => setDonorType(e.target.value)}>
                 <option>Individual</option>
@@ -1046,19 +979,17 @@ function App() {
                 <option>Other</option>
               </select>
             </label>
-
             <label>Phone
               <input value={donorPhone} onChange={e => setDonorPhone(e.target.value)} />
             </label>
-
             <label>Email
-              <input type="email" value={donorEmail} onChange={e => setDonorEmail(e.target.value)} />
+              <input type="email" value={donorEmail}
+                onChange={e => setDonorEmail(e.target.value)} />
             </label>
-
             <label>Location
-              <input value={donorLocation} onChange={e => setDonorLocation(e.target.value)} />
+              <input value={donorLocation}
+                onChange={e => setDonorLocation(e.target.value)} />
             </label>
-
             <button className="primary" disabled={busy}>
               {busy ? 'Saving...' : 'Save donor'}
             </button>
@@ -1072,7 +1003,6 @@ function App() {
             <label>Resource title
               <input required value={resTitle} onChange={e => setResTitle(e.target.value)} />
             </label>
-
             <label>Category
               <select value={resType} onChange={e => setResType(e.target.value)}>
                 <option value="essential_resources">Essential resources</option>
@@ -1082,26 +1012,24 @@ function App() {
                 <option value="health">Health</option>
               </select>
             </label>
-
             <label>Quantity
-              <input type="number" min="1" required value={resQty} onChange={e => setResQty(e.target.value)} />
+              <input type="number" min="1" required value={resQty}
+                onChange={e => setResQty(e.target.value)} />
             </label>
-
             <label>Donor
               <select value={resDonorId} onChange={e => setResDonorId(e.target.value)}>
                 <option value="">No donor / Unknown</option>
                 {donors.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
               </select>
             </label>
-
             <label>Location
-              <input required value={resLocation} onChange={e => setResLocation(e.target.value)} />
+              <input required value={resLocation}
+                onChange={e => setResLocation(e.target.value)} />
             </label>
-
             <label>Description
-              <textarea rows="3" value={resDesc} onChange={e => setResDesc(e.target.value)} />
+              <textarea rows="3" value={resDesc}
+                onChange={e => setResDesc(e.target.value)} />
             </label>
-
             <button className="primary" disabled={busy}>
               {busy ? 'Saving...' : 'Save resource'}
             </button>
@@ -1112,36 +1040,60 @@ function App() {
       {showEvidence && (
         <Modal title="Add evidence" close={() => setShowEvidence(false)}>
           <form onSubmit={createEvidence} className="form-stack">
-            <label>Related need
-              <select required value={evNeedId} onChange={e => setEvNeedId(e.target.value)}>
-                <option value="">Select a need</option>
-                {needs.map(n => <option key={n.id} value={n.id}>{n.title}</option>)}
+            <label>Related assignment
+              <select required value={evAssignmentId}
+                onChange={e => setEvAssignmentId(e.target.value)}>
+                <option value="">Select an assignment</option>
+                {assignments.map(item => (
+                  <option key={item.id} value={item.id}>
+                    {item.title || 'Untitled assignment'}
+                    {' — '}
+                    {statusLabel(item.assignment_status)}
+                  </option>
+                ))}
               </select>
             </label>
 
+            {evAssignmentId && (
+              <p className="safety">
+                Related need: {
+                  assignments.find(a => String(a.id) === String(evAssignmentId))
+                    ?.need_id
+                    ? needs.find(n =>
+                        n.id === assignments.find(
+                          a => String(a.id) === String(evAssignmentId)
+                        )?.need_id
+                      )?.title || 'Linked need'
+                    : 'No linked need found'
+                }
+              </p>
+            )}
+
             <label>Evidence title
-              <input required value={evTitle} onChange={e => setEvTitle(e.target.value)} />
+              <input required value={evTitle}
+                onChange={e => setEvTitle(e.target.value)} />
             </label>
 
             <label>What happened?
-              <textarea rows="3" value={evDesc} onChange={e => setEvDesc(e.target.value)} />
+              <textarea rows="3" value={evDesc}
+                onChange={e => setEvDesc(e.target.value)} />
             </label>
 
             <label>Outcome
-              <select value={evOutcome} onChange={e => setEvOutcome(e.target.value)}>
+              <select value={evOutcome}
+                onChange={e => setEvOutcome(e.target.value)}>
                 <option value="pending">Pending</option>
                 <option value="delivered">Delivered</option>
                 <option value="verified">Verified</option>
               </select>
             </label>
 
-            <button className="primary" disabled={busy}>
+            <button className="primary" disabled={busy || !assignments.length}>
               {busy ? 'Saving...' : 'Save evidence'}
             </button>
           </form>
         </Modal>
       )}
-
     </div>
   );
 }
@@ -1149,9 +1101,7 @@ function App() {
 function Brand() {
   return (
     <div className="brand">
-      <div className="brand-mark">
-        <HeartHandshake size={22} />
-      </div>
+      <div className="brand-mark"><HeartHandshake size={22} /></div>
       <div>
         <b>HUMANITY OS</b>
         <span>IMPACTLINK ONE</span>
@@ -1162,7 +1112,6 @@ function Brand() {
 
 function Notice({ message, type = 'info' }) {
   if (!message) return null;
-
   return (
     <div className={`notice ${type}`}>
       {type === 'error' && <AlertCircle size={17} />}
