@@ -573,14 +573,14 @@ function App() {
     }
   }
 
-  // OWNER EVIDENCE VERIFICATION
+  // OWNER EVIDENCE VERIFICATION WITH AUDIT TRAIL
   async function reviewEvidence(evidenceId, decision) {
     if (!organisation || !session?.user) {
       notify('You must be signed in to review evidence.', 'error');
       return;
     }
 
-    if (membershipRole !== 'owner') {
+    if (String(membershipRole || '').toLowerCase() !== 'owner') {
       notify('Only organisation owners can verify evidence.', 'error');
       return;
     }
@@ -604,7 +604,6 @@ function App() {
       return;
     }
 
-    let reviewNote = '';
     let rejectionReason = '';
 
     if (decision === 'rejected') {
@@ -620,32 +619,19 @@ function App() {
         notify('A rejection reason is required.', 'error');
         return;
       }
-    } else {
-      reviewNote = window.prompt(
-        'Optional verification note:',
-        'Evidence reviewed and approved.'
-      );
-
-      if (reviewNote === null) return;
-
-      reviewNote = reviewNote.trim();
     }
 
     setBusy(true);
     setMessage('');
 
     try {
-      const updateData = {
-        verification_status: decision,
-        verified_by: session.user.id,
-        verified_at: new Date().toISOString(),
-        verification_note: reviewNote || null,
-        rejection_reason: rejectionReason || null
-      };
-
       const { data, error } = await supabase
         .from('evidence')
-        .update(updateData)
+        .update({
+          verification_status: decision,
+          reviewed_by: session.user.id,
+          reviewed_at: new Date().toISOString()
+        })
         .eq('id', evidenceId)
         .eq('organisation_id', organisation.id)
         .eq('verification_status', 'pending')
@@ -656,7 +642,7 @@ function App() {
 
       if (!data) {
         throw new Error(
-          'No evidence was updated. Check your owner permissions and evidence status.'
+          'No evidence was updated. Check owner permissions and evidence status.'
         );
       }
 
@@ -664,8 +650,8 @@ function App() {
 
       notify(
         decision === 'verified'
-          ? 'Evidence approved successfully.'
-          : 'Evidence rejected. The reason has been recorded.',
+          ? 'Evidence approved successfully. Audit record saved.'
+          : `Evidence rejected. Reason: ${rejectionReason}`,
         'success'
       );
     } catch (error) {
@@ -1366,7 +1352,7 @@ function App() {
                     />
                   </div>
 
-                  {membershipRole === 'owner' && (
+                  {String(membershipRole || '').toLowerCase() === 'owner' && (
                     <p className="safety">
                       Owner verification access is active. Review pending
                       evidence below.
@@ -1399,43 +1385,26 @@ function App() {
                             <small>{ev.description}</small>
                           )}
 
-                          {ev.verification_status === 'verified' && (
+                          {(ev.verification_status === 'verified' ||
+                            ev.verification_status === 'rejected') && (
                             <div className="verification-details">
                               <small>
-                                Approved by: {ev.verified_by || 'Recorded reviewer'}
+                                Decision: {statusLabel(ev.verification_status)}
                               </small>
-                              {ev.verified_at && (
-                                <small>
-                                  Reviewed: {new Date(ev.verified_at).toLocaleString()}
-                                </small>
-                              )}
-                              {ev.verification_note && (
-                                <small>
-                                  Note: {ev.verification_note}
-                                </small>
-                              )}
+
+                              <small>
+                                Reviewed by: {ev.reviewed_by || 'Reviewer not recorded'}
+                              </small>
+
+                              <small>
+                                Reviewed on: {ev.reviewed_at
+                                  ? new Date(ev.reviewed_at).toLocaleString()
+                                  : 'Date not recorded'}
+                              </small>
                             </div>
                           )}
 
-                          {ev.verification_status === 'rejected' && (
-                            <div className="verification-details">
-                              <small>
-                                Rejected by: {ev.verified_by || 'Recorded reviewer'}
-                              </small>
-                              {ev.verified_at && (
-                                <small>
-                                  Reviewed: {new Date(ev.verified_at).toLocaleString()}
-                                </small>
-                              )}
-                              {ev.rejection_reason && (
-                                <small>
-                                  Rejection reason: {ev.rejection_reason}
-                                </small>
-                              )}
-                            </div>
-                          )}
-
-                          {membershipRole === 'owner' &&
+                          {String(membershipRole || '').toLowerCase() === 'owner' &&
                             ev.verification_status === 'pending' && (
                               <div className="match-actions">
                                 <button
@@ -1470,7 +1439,7 @@ function App() {
 
               <footer>
                 HUMANITY OS · IMPACTLINK ONE
-                <span>Version 1.3 · Evidence verification</span>
+                <span>Version 1.4 · Evidence audit trail</span>
               </footer>
             </>
           )}
