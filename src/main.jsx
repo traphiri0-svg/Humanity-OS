@@ -141,109 +141,78 @@ function App() {
     setAllocations([]);
   }
 
-  async function loadWorkspace() {
-    if (!supabase || !session?.user) return;
+  
+async function loadWorkspace() {
+  if (!supabase || !session?.user) return;
 
-    setBusy(true);
-    setMessage('');
+  setBusy(true);
+  setMessage('');
 
-    try {
-      const { data: memberships, error: memberError } =
-        await supabase
-          .from('organisation_members')
-          .select('organisation_id, role')
-          .eq('user_id', session.user.id);
+  try {
+    const { data: memberships, error: memberError } = await supabase
+      .from('organisation_members')
+      .select('organisation_id, role')
+      .eq('user_id', session.user.id);
 
-      if (memberError) throw memberError;
+    if (memberError) throw memberError;
 
-      const ids = (memberships || []).map(
-        item => item.organisation_id
-      );
+    const ids = (memberships || []).map(item => item.organisation_id);
 
-      if (!ids.length) {
-        clearWorkspace();
-        return;
-      }
-
-      const { data: orgs, error: orgError } = await supabase
-        .from('organisations')
-        .select('id, name, organisation_type, country, created_at')
-        .in('id', ids)
-        .order('created_at', { ascending: true });
-
-      if (orgError) throw orgError;
-
-      const org = orgs?.[0] || null;
-
-      if (!org) {
-        clearWorkspace();
-        return;
-      }
-
-      setOrganisation(org);
-
-      const results = await Promise.all([
-        supabase.from('needs')
-          .select('*')
-          .eq('organisation_id', org.id)
-          .order('created_at', { ascending: false }),
-
-        supabase.from('resources')
-          .select('*')
-          .eq('organisation_id', org.id)
-          .order('created_at', { ascending: false }),
-
-        supabase.from('donors')
-          .select('*')
-          .eq('organisation_id', org.id)
-          .order('created_at', { ascending: false }),
-
-        supabase.from('assignments')
-          .select('*')
-          .eq('assigned_organisation_id', org.id)
-          .order('created_at', { ascending: false }),
-
-        supabase.from('evidence')
-          .select('*')
-          .eq('organisation_id', org.id)
-          .order('created_at', { ascending: false }),
-
-        // Access must be restricted by allocations table RLS.
-        supabase.from('allocations')
-          .select('*')
-          .order('created_at', { ascending: false })
-      ]);
-
-      const labels = [
-        'Needs',
-        'Resources',
-        'Donors',
-        'Assignments',
-        'Evidence',
-        'Allocations'
-      ];
-
-      results.forEach((result, index) => {
-        if (result.error) {
-          throw new Error(
-            `${labels[index]}: ${result.error.message}`
-          );
-        }
-      });
-
-      setNeeds(results[0].data || []);
-      setResources(results[1].data || []);
-      setDonors(results[2].data || []);
-      setAssignments(results[3].data || []);
-      setEvidenceList(results[4].data || []);
-      setAllocations(results[5].data || []);
-
-    } catch (error) {
-      notify(error.message || 'Could not load workspace.', 'error');
-    } finally {
-      setBusy(false);
+    if (!ids.length) {
+      clearWorkspace();
+      return;
     }
+
+    const { data: orgs, error: orgError } = await supabase
+      .from('organisations')
+      .select('id, name, organisation_type, country, created_at')
+      .in('id', ids)
+      .order('created_at', { ascending: true });
+
+    if (orgError) throw orgError;
+
+    const org = orgs?.[0] || null;
+
+    if (!org) {
+      clearWorkspace();
+      return;
+    }
+
+    setOrganisation(org);
+
+    const queries = [
+      ['Needs', supabase.from('needs').select('*').eq('organisation_id', org.id).order('created_at', { ascending: false }), setNeeds],
+      ['Resources', supabase.from('resources').select('*').eq('organisation_id', org.id).order('created_at', { ascending: false }), setResources],
+      ['Donors', supabase.from('donors').select('*').eq('organisation_id', org.id).order('created_at', { ascending: false }), setDonors],
+      ['Assignments', supabase.from('assignments').select('*').eq('assigned_organisation_id', org.id).order('created_at', { ascending: false }), setAssignments],
+      ['Evidence', supabase.from('evidence').select('*').eq('organisation_id', org.id).order('created_at', { ascending: false }), setEvidenceList],
+      ['Allocations', supabase.from('allocations').select('*').order('created_at', { ascending: false }), setAllocations]
+    ];
+
+    const results = await Promise.all(
+      queries.map(async ([label, query, setter]) => {
+        try {
+          const { data, error } = await query;
+          if (error) {
+            notify(`${label} could not load: ${error.message}`, 'error');
+            setter([]);
+            return;
+          }
+          setter(data || []);
+        } catch (error) {
+          notify(`${label} could not load: ${error.message}`, 'error');
+          setter([]);
+        }
+      })
+    );
+
+  } catch (error) {
+    notify(error.message || 'Could not load workspace.', 'error');
+  } finally {
+    setBusy(false);
   }
+}
+
 
   async function authenticate(e) {
     e.preventDefault();
