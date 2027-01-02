@@ -4,7 +4,8 @@ import { createRoot } from 'react-dom/client';
 import {
   Activity, BadgeCheck, ClipboardList, FileCheck2,
   HeartHandshake, LogOut, Package, Plus, RefreshCw,
-  ShieldCheck, Users, X, Menu, AlertCircle, BriefcaseBusiness
+  ShieldCheck, Users, X, Menu, AlertCircle,
+  BriefcaseBusiness
 } from 'lucide-react';
 import { isSupabaseConfigured, supabase } from './supabase.js';
 import './styles.css';
@@ -32,6 +33,7 @@ function App() {
   const [messageType, setMessageType] = useState('info');
 
   const [organisation, setOrganisation] = useState(null);
+  const [membershipRole, setMembershipRole] = useState(null);
   const [orgName, setOrgName] = useState('');
   const [orgType, setOrgType] = useState('ngo');
   const [country, setCountry] = useState('South Africa');
@@ -133,6 +135,7 @@ function App() {
 
   function clearWorkspace() {
     setOrganisation(null);
+    setMembershipRole(null);
     setNeeds([]);
     setResources([]);
     setDonors([]);
@@ -180,6 +183,12 @@ function App() {
       }
 
       setOrganisation(org);
+
+      const currentMembership = (memberships || []).find(
+        item => item.organisation_id === org.id
+      );
+
+      setMembershipRole(currentMembership?.role || 'member');
 
       const queries = [
         [
@@ -564,6 +573,111 @@ function App() {
     }
   }
 
+  // OWNER EVIDENCE VERIFICATION
+  async function reviewEvidence(evidenceId, decision) {
+    if (!organisation || !session?.user) {
+      notify('You must be signed in to review evidence.', 'error');
+      return;
+    }
+
+    if (membershipRole !== 'owner') {
+      notify('Only organisation owners can verify evidence.', 'error');
+      return;
+    }
+
+    if (!['verified', 'rejected'].includes(decision)) {
+      notify('Invalid verification decision.', 'error');
+      return;
+    }
+
+    const evidence = evidenceList.find(
+      item => String(item.id) === String(evidenceId)
+    );
+
+    if (!evidence) {
+      notify('Evidence record could not be found.', 'error');
+      return;
+    }
+
+    if (evidence.verification_status !== 'pending') {
+      notify('This evidence has already been reviewed.', 'error');
+      return;
+    }
+
+    let reviewNote = '';
+    let rejectionReason = '';
+
+    if (decision === 'rejected') {
+      rejectionReason = window.prompt(
+        'Enter the reason for rejecting this evidence:'
+      );
+
+      if (rejectionReason === null) return;
+
+      rejectionReason = rejectionReason.trim();
+
+      if (!rejectionReason) {
+        notify('A rejection reason is required.', 'error');
+        return;
+      }
+    } else {
+      reviewNote = window.prompt(
+        'Optional verification note:',
+        'Evidence reviewed and approved.'
+      );
+
+      if (reviewNote === null) return;
+
+      reviewNote = reviewNote.trim();
+    }
+
+    setBusy(true);
+    setMessage('');
+
+    try {
+      const updateData = {
+        verification_status: decision,
+        verified_by: session.user.id,
+        verified_at: new Date().toISOString(),
+        verification_note: reviewNote || null,
+        rejection_reason: rejectionReason || null
+      };
+
+      const { data, error } = await supabase
+        .from('evidence')
+        .update(updateData)
+        .eq('id', evidenceId)
+        .eq('organisation_id', organisation.id)
+        .eq('verification_status', 'pending')
+        .select('id')
+        .maybeSingle();
+
+      if (error) throw error;
+
+      if (!data) {
+        throw new Error(
+          'No evidence was updated. Check your owner permissions and evidence status.'
+        );
+      }
+
+      await loadWorkspace();
+
+      notify(
+        decision === 'verified'
+          ? 'Evidence approved successfully.'
+          : 'Evidence rejected. The reason has been recorded.',
+        'success'
+      );
+    } catch (error) {
+      notify(
+        error.message || 'Could not update evidence verification.',
+        'error'
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function matchResource(resourceId, needId) {
     if (!organisation) return;
 
@@ -620,6 +734,14 @@ function App() {
 
   const verified = evidenceList.filter(
     item => item.verification_status === 'verified'
+  ).length;
+
+  const pendingEvidence = evidenceList.filter(
+    item => item.verification_status === 'pending'
+  ).length;
+
+  const rejectedEvidence = evidenceList.filter(
+    item => item.verification_status === 'rejected'
   ).length;
 
   const active = needs.filter(
@@ -906,6 +1028,8 @@ function App() {
                   {statusLabel(organisation.organisation_type)}
                   {' · '}
                   {organisation.country || 'Country not set'}
+                  {' · '}
+                  {statusLabel(membershipRole)}
                 </span>
 
                 <button
@@ -1228,25 +1352,26 @@ function App() {
                     <Stat
                       icon={<Activity />}
                       label="Pending verification"
-                      value={evidenceList.filter(
-                        ev => ev.verification_status === 'pending'
-                      ).length}
+                      value={pendingEvidence}
                     />
                     <Stat
                       icon={<BadgeCheck />}
                       label="Verified evidence"
-                      value={evidenceList.filter(
-                        ev => ev.verification_status === 'verified'
-                      ).length}
+                      value={verified}
                     />
                     <Stat
                       icon={<AlertCircle />}
                       label="Rejected evidence"
-                      value={evidenceList.filter(
-                        ev => ev.verification_status === 'rejected'
-                      ).length}
+                      value={rejectedEvidence}
                     />
                   </div>
+
+                  {membershipRole === 'owner' && (
+                    <p className="safety">
+                      Owner verification access is active. Review pending
+                      evidence below.
+                    </p>
+                  )}
 
                   {evidenceList.length === 0 ? (
                     <p className="empty">
@@ -1273,6 +1398,65 @@ function App() {
                           {ev.description && (
                             <small>{ev.description}</small>
                           )}
+
+                          {ev.verification_status === 'verified' && (
+                            <div className="verification-details">
+                              <small>
+                                Approved by: {ev.verified_by || 'Recorded reviewer'}
+                              </small>
+                              {ev.verified_at && (
+                                <small>
+                                  Reviewed: {new Date(ev.verified_at).toLocaleString()}
+                                </small>
+                              )}
+                              {ev.verification_note && (
+                                <small>
+                                  Note: {ev.verification_note}
+                                </small>
+                              )}
+                            </div>
+                          )}
+
+                          {ev.verification_status === 'rejected' && (
+                            <div className="verification-details">
+                              <small>
+                                Rejected by: {ev.verified_by || 'Recorded reviewer'}
+                              </small>
+                              {ev.verified_at && (
+                                <small>
+                                  Reviewed: {new Date(ev.verified_at).toLocaleString()}
+                                </small>
+                              )}
+                              {ev.rejection_reason && (
+                                <small>
+                                  Rejection reason: {ev.rejection_reason}
+                                </small>
+                              )}
+                            </div>
+                          )}
+
+                          {membershipRole === 'owner' &&
+                            ev.verification_status === 'pending' && (
+                              <div className="match-actions">
+                                <button
+                                  type="button"
+                                  className="primary"
+                                  disabled={busy}
+                                  onClick={() => reviewEvidence(ev.id, 'verified')}
+                                >
+                                  <BadgeCheck size={15} /> Approve evidence
+                                </button>
+
+                                <button
+                                  type="button"
+                                  className="refresh"
+                                  disabled={busy}
+                                  onClick={() => reviewEvidence(ev.id, 'rejected')}
+                                >
+                                  <X size={15} /> Reject evidence
+                                </button>
+                              </div>
+                            )}
                         </div>
 
                         <span className="status">
@@ -1286,7 +1470,7 @@ function App() {
 
               <footer>
                 HUMANITY OS · IMPACTLINK ONE
-                <span>Version 1.2 · Coordination platform</span>
+                <span>Version 1.3 · Evidence verification</span>
               </footer>
             </>
           )}
