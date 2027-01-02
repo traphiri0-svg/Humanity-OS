@@ -41,6 +41,7 @@ function App() {
   const [donors, setDonors] = useState([]);
   const [assignments, setAssignments] = useState([]);
   const [evidenceList, setEvidenceList] = useState([]);
+  const [allocations, setAllocations] = useState([]);
 
   const [activeTab, setActiveTab] = useState('overview');
   const [filter, setFilter] = useState('all');
@@ -50,6 +51,7 @@ function App() {
   const [showDonor, setShowDonor] = useState(false);
   const [showResource, setShowResource] = useState(false);
   const [showEvidence, setShowEvidence] = useState(false);
+  const [showAllocation, setShowAllocation] = useState(false);
 
   // Need form
   const [title, setTitle] = useState('');
@@ -74,11 +76,17 @@ function App() {
   const [resDonorId, setResDonorId] = useState('');
   const [resDesc, setResDesc] = useState('');
 
-  // Evidence form: evidence must belong to an existing assignment.
+  // Evidence form
   const [evAssignmentId, setEvAssignmentId] = useState('');
   const [evTitle, setEvTitle] = useState('');
   const [evDesc, setEvDesc] = useState('');
   const [evOutcome, setEvOutcome] = useState('delivered');
+
+  // Allocation form
+  const [allocNeedId, setAllocNeedId] = useState('');
+  const [allocResourceId, setAllocResourceId] = useState('');
+  const [allocQty, setAllocQty] = useState('1');
+  const [allocNotes, setAllocNotes] = useState('');
 
   function notify(text, type = 'info') {
     setMessage(text);
@@ -92,6 +100,7 @@ function App() {
 
     async function checkSession() {
       const { data, error } = await supabase.auth.getSession();
+
       if (!mounted) return;
 
       if (error) {
@@ -129,6 +138,7 @@ function App() {
     setDonors([]);
     setAssignments([]);
     setEvidenceList([]);
+    setAllocations([]);
   }
 
   async function loadWorkspace() {
@@ -164,12 +174,13 @@ function App() {
       if (orgError) throw orgError;
 
       const org = orgs?.[0] || null;
-      setOrganisation(org);
 
       if (!org) {
         clearWorkspace();
         return;
       }
+
+      setOrganisation(org);
 
       const results = await Promise.all([
         supabase.from('needs')
@@ -187,7 +198,6 @@ function App() {
           .eq('organisation_id', org.id)
           .order('created_at', { ascending: false }),
 
-        // Assignments received by this organisation.
         supabase.from('assignments')
           .select('*')
           .eq('assigned_organisation_id', org.id)
@@ -196,16 +206,28 @@ function App() {
         supabase.from('evidence')
           .select('*')
           .eq('organisation_id', org.id)
+          .order('created_at', { ascending: false }),
+
+        // Access must be restricted by allocations table RLS.
+        supabase.from('allocations')
+          .select('*')
           .order('created_at', { ascending: false })
       ]);
 
       const labels = [
-        'Needs', 'Resources', 'Donors', 'Assignments', 'Evidence'
+        'Needs',
+        'Resources',
+        'Donors',
+        'Assignments',
+        'Evidence',
+        'Allocations'
       ];
 
       results.forEach((result, index) => {
         if (result.error) {
-          throw new Error(`${labels[index]}: ${result.error.message}`);
+          throw new Error(
+            `${labels[index]}: ${result.error.message}`
+          );
         }
       });
 
@@ -214,6 +236,7 @@ function App() {
       setDonors(results[2].data || []);
       setAssignments(results[3].data || []);
       setEvidenceList(results[4].data || []);
+      setAllocations(results[5].data || []);
 
     } catch (error) {
       notify(error.message || 'Could not load workspace.', 'error');
@@ -253,6 +276,7 @@ function App() {
           email: email.trim(),
           password
         });
+
         if (error) throw error;
       }
     } catch (error) {
@@ -372,6 +396,7 @@ function App() {
 
     try {
       const amount = Number(resQty);
+
       if (!Number.isFinite(amount) || amount <= 0) {
         throw new Error('Enter a valid resource quantity.');
       }
@@ -405,6 +430,73 @@ function App() {
     }
   }
 
+  async function createAllocation(e) {
+    e.preventDefault();
+
+    if (!organisation) return;
+
+    const amount = Number(allocQty);
+
+    if (!allocNeedId || !allocResourceId) {
+      notify('Select a need and a resource.', 'error');
+      return;
+    }
+
+    if (!Number.isInteger(amount) || amount < 1) {
+      notify('Enter a valid whole-number quantity.', 'error');
+      return;
+    }
+
+    const selectedNeed = needs.find(
+      item => String(item.id) === String(allocNeedId)
+    );
+
+    const selectedResource = resources.find(
+      item => String(item.id) === String(allocResourceId)
+    );
+
+    if (!selectedNeed || !selectedResource) {
+      notify('The selected need or resource is unavailable.', 'error');
+      return;
+    }
+
+    if (selectedResource.availability_status !== 'available') {
+      notify('This resource is not currently available.', 'error');
+      return;
+    }
+
+    setBusy(true);
+    setMessage('');
+
+    try {
+      const { error } = await supabase
+        .from('allocations')
+        .insert({
+          need_id: selectedNeed.id,
+          resource_id: selectedResource.id,
+          quantity: amount,
+          status: 'allocated',
+          notes: allocNotes.trim() || null
+        });
+
+      if (error) throw error;
+
+      setShowAllocation(false);
+      setAllocNeedId('');
+      setAllocResourceId('');
+      setAllocQty('1');
+      setAllocNotes('');
+
+      await loadWorkspace();
+
+      notify('Resource allocation saved successfully.', 'success');
+    } catch (error) {
+      notify(error.message || 'Could not save allocation.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function createEvidence(e) {
     e.preventDefault();
     if (!organisation) return;
@@ -429,9 +521,6 @@ function App() {
         throw new Error('This assignment has no linked need. Correct the assignment record first.');
       }
 
-      // IMPORTANT:
-      // assignment_id is required by the evidence table.
-      // need_id is taken from the selected assignment.
       const { error } = await supabase.from('evidence').insert({
         organisation_id: organisation.id,
         assignment_id: assignment.id,
@@ -533,6 +622,7 @@ function App() {
     ['assignments', 'Assignments', BriefcaseBusiness],
     ['resources', 'Resources', Package],
     ['donors', 'Donors', Users],
+    ['allocations', 'Allocations', Package],
     ['evidence', 'Evidence & outcomes', FileCheck2]
   ];
 
@@ -614,6 +704,7 @@ function App() {
             {id === 'donors' && ` (${donors.length})`}
             {id === 'assignments' && ` (${assignments.length})`}
             {id === 'evidence' && ` (${evidenceList.length})`}
+            {id === 'allocations' && ` (${allocations.length})`}
           </button>
         ))}
 
@@ -663,6 +754,14 @@ function App() {
                   disabled={assignments.length === 0}
                   onClick={() => setShowEvidence(true)}>
                   <Plus size={16} /> Add evidence
+                </button>
+                <button className="primary"
+                  disabled={
+                    needs.length === 0 ||
+                    !resources.some(r => r.availability_status === 'available')
+                  }
+                  onClick={() => setShowAllocation(true)}>
+                  <Plus size={16} /> Allocate resource
                 </button>
               </div>
             )}
@@ -731,6 +830,7 @@ function App() {
                 <Stat icon={<Package />} label="Available resources" value={available} />
                 <Stat icon={<Users />} label="Donors" value={donors.length} />
                 <Stat icon={<BriefcaseBusiness />} label="Assignments" value={assignments.length} />
+                <Stat icon={<Package />} label="Allocations" value={allocations.length} />
                 <Stat icon={<BadgeCheck />} label="Verified outcomes" value={verified} />
                 <Stat icon={<FileCheck2 />} label="Evidence" value={evidenceList.length} />
               </div>
@@ -877,6 +977,60 @@ function App() {
                 </section>
               )}
 
+              {(activeTab === 'overview' || activeTab === 'allocations') && (
+                <section className="panel resource-panel">
+                  <div className="panel-head">
+                    <div>
+                      <h2>Resource allocations</h2>
+                      <p className="muted">
+                        Track resources assigned to community needs.
+                      </p>
+                    </div>
+                    <button
+                      className="primary"
+                      disabled={
+                        needs.length === 0 ||
+                        !resources.some(r => r.availability_status === 'available')
+                      }
+                      onClick={() => setShowAllocation(true)}
+                    >
+                      <Plus size={15} /> New allocation
+                    </button>
+                  </div>
+
+                  {allocations.length === 0 ? (
+                    <p className="empty">No allocations registered yet.</p>
+                  ) : allocations.map(a => {
+                    const need = needs.find(
+                      n => String(n.id) === String(a.need_id)
+                    );
+
+                    const resource = resources.find(
+                      r => String(r.id) === String(a.resource_id)
+                    );
+
+                    return (
+                      <article className="need" key={a.id}>
+                        <div>
+                          <b>
+                            {resource?.title || 'Resource'}
+                            {' → '}
+                            {need?.title || 'Need'}
+                          </b>
+                          <span>
+                            Quantity: {a.quantity}
+                          </span>
+                          {a.notes && <small>{a.notes}</small>}
+                        </div>
+                        <span className="status">
+                          {statusLabel(a.status)}
+                        </span>
+                      </article>
+                    );
+                  })}
+                </section>
+              )}
+
               {(activeTab === 'overview' || activeTab === 'evidence') && (
                 <section className="panel resource-panel">
                   <div className="panel-head">
@@ -920,7 +1074,7 @@ function App() {
 
           <footer>
             HUMANITY OS · IMPACTLINK ONE
-            <span>Version 1.1 · Coordination platform</span>
+            <span>Version 1.2 · Coordination platform</span>
           </footer>
         </div>
       </main>
@@ -1032,6 +1186,75 @@ function App() {
             </label>
             <button className="primary" disabled={busy}>
               {busy ? 'Saving...' : 'Save resource'}
+            </button>
+          </form>
+        </Modal>
+      )}
+
+      {showAllocation && (
+        <Modal
+          title="New resource allocation"
+          close={() => setShowAllocation(false)}
+        >
+          <form onSubmit={createAllocation} className="form-stack">
+            <label>
+              Select need
+              <select
+                required
+                value={allocNeedId}
+                onChange={e => setAllocNeedId(e.target.value)}
+              >
+                <option value="">Select a need</option>
+                {needs.map(n => (
+                  <option key={n.id} value={n.id}>
+                    {n.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label>
+              Select resource
+              <select
+                required
+                value={allocResourceId}
+                onChange={e => setAllocResourceId(e.target.value)}
+              >
+                <option value="">Select a resource</option>
+                {resources
+                  .filter(r => r.availability_status === 'available')
+                  .map(r => (
+                    <option key={r.id} value={r.id}>
+                      {r.title} — {r.quantity_label || 'Quantity unspecified'}
+                    </option>
+                  ))}
+              </select>
+            </label>
+
+            <label>
+              Allocation quantity
+              <input
+                type="number"
+                min="1"
+                step="1"
+                required
+                value={allocQty}
+                onChange={e => setAllocQty(e.target.value)}
+              />
+            </label>
+
+            <label>
+              Allocation notes
+              <textarea
+                rows="3"
+                value={allocNotes}
+                onChange={e => setAllocNotes(e.target.value)}
+                placeholder="e.g. Stationery packs for 50 learners"
+              />
+            </label>
+
+            <button className="primary" disabled={busy}>
+              {busy ? 'Saving...' : 'Save allocation'}
             </button>
           </form>
         </Modal>
