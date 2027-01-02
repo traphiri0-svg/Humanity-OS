@@ -493,20 +493,17 @@ async function createEvidence(e) {
       throw new Error('Selected assignment could not be found.');
     }
 
-    const evidenceRecord = {
-      organisation_id: organisation.id,
-      assignment_id: assignment?.id || null,
-      title: evTitle.trim(),
-      description: evDesc.trim() || null,
-      evidence_type: 'delivery_note',
-      outcome_status: evOutcome,
-      verification_status:
-        evOutcome === 'verified' ? 'verified' : 'pending'
-    };
-
     const { error } = await supabase
       .from('evidence')
-      .insert(evidenceRecord);
+      .insert({
+        organisation_id: organisation.id,
+        assignment_id: assignment?.id || null,
+        title: evTitle.trim(),
+        description: evDesc.trim() || null,
+        evidence_type: 'delivery_note',
+        outcome_status: evOutcome,
+        verification_status: 'pending'
+      });
 
     if (error) throw error;
 
@@ -518,7 +515,8 @@ async function createEvidence(e) {
 
     await loadWorkspace();
 
-    notify('Evidence saved successfully.', 'success');
+    notify('Evidence submitted successfully. Awaiting verification.', 'success');
+
   } catch (error) {
     notify(
       error.message || 'Could not save evidence.',
