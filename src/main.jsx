@@ -1090,7 +1090,7 @@ async function createEvidence(e) {
   </section>
 )}
 
-
+</>
           <footer>
             HUMANITY OS · IMPACTLINK ONE
             <span>Version 1.2 · Coordination platform</span>
@@ -1339,7 +1339,9 @@ async function createEvidence(e) {
 
     </form>
   </Modal>
-)}
+    </div>
+  );
+}
 
 function Brand() {
   return (
