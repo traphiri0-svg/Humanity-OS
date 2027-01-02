@@ -573,7 +573,7 @@ function App() {
     }
   }
 
-  // OWNER EVIDENCE VERIFICATION WITH PERMANENT REJECTION REASON
+  // OWNER EVIDENCE VERIFICATION WITH DATABASE SAVE CONFIRMATION
   async function reviewEvidence(evidenceId, decision) {
     if (!organisation || !session?.user) {
       notify('You must be signed in to review evidence.', 'error');
@@ -625,18 +625,22 @@ function App() {
     setMessage('');
 
     try {
+      const updateValues = {
+        verification_status: decision,
+        reviewed_by: session.user.id,
+        reviewed_at: new Date().toISOString(),
+        rejection_reason: decision === 'rejected'
+          ? rejectionReason
+          : null
+      };
+
       const { data, error } = await supabase
         .from('evidence')
-        .update({
-          verification_status: decision,
-          reviewed_by: session.user.id,
-          reviewed_at: new Date().toISOString(),
-          rejection_reason: rejectionReason
-        })
+        .update(updateValues)
         .eq('id', evidenceId)
         .eq('organisation_id', organisation.id)
         .eq('verification_status', 'pending')
-        .select('id')
+        .select('id, verification_status, rejection_reason')
         .maybeSingle();
 
       if (error) throw error;
@@ -647,12 +651,22 @@ function App() {
         );
       }
 
+      if (
+        decision === 'rejected' &&
+        data.rejection_reason !== rejectionReason
+      ) {
+        throw new Error(
+          'The database did not return the saved rejection reason. Check database permissions and policies.'
+        );
+      }
+
+      // Reload evidence and other workspace records
       await loadWorkspace();
 
       notify(
         decision === 'verified'
-          ? 'Evidence approved successfully. Audit record saved.'
-          : 'Evidence rejected successfully. Rejection reason saved.',
+          ? 'Evidence approved. Audit record saved.'
+          : `Evidence rejected. Saved reason: ${data.rejection_reason}`,
         'success'
       );
     } catch (error) {
@@ -1448,7 +1462,7 @@ function App() {
 
               <footer>
                 HUMANITY OS · IMPACTLINK ONE
-                <span>Version 1.5 · Evidence review and rejection reasons</span>
+                <span>Version 1.6 · Verified evidence audit trail</span>
               </footer>
             </>
           )}
