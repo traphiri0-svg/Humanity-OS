@@ -466,58 +466,64 @@ async function loadWorkspace() {
     }
   }
 
-  async function createEvidence(e) {
-    e.preventDefault();
-    if (!organisation) return;
+async function createEvidence(e) {
+  e.preventDefault();
 
-    setBusy(true);
-    setMessage('');
+  if (!organisation) return;
 
-    try {
-      if (!evAssignmentId || !evTitle.trim()) {
-        throw new Error('Select an assignment and enter an evidence title.');
-      }
+  setBusy(true);
+  setMessage('');
 
-      const assignment = assignments.find(
-        item => String(item.id) === String(evAssignmentId)
-      );
-
-      if (!assignment) {
-        throw new Error('The selected assignment could not be found. Refresh and try again.');
-      }
-
-      if (!assignment.need_id) {
-        throw new Error('This assignment has no linked need. Correct the assignment record first.');
-      }
-
-      const { error } = await supabase.from('evidence').insert({
-        organisation_id: organisation.id,
-        assignment_id: assignment.id,
-        need_id: assignment.need_id,
-        title: evTitle.trim(),
-        description: evDesc.trim() || null,
-        evidence_type: 'delivery_note',
-        outcome_status: evOutcome,
-        verification_status:
-          evOutcome === 'verified' ? 'verified' : 'pending'
-      });
-
-      if (error) throw error;
-
-      setEvAssignmentId('');
-      setEvTitle('');
-      setEvDesc('');
-      setEvOutcome('delivered');
-      setShowEvidence(false);
-
-      await loadWorkspace();
-      notify('Evidence saved successfully.', 'success');
-    } catch (error) {
-      notify(error.message || 'Could not save evidence.', 'error');
-    } finally {
-      setBusy(false);
+  try {
+    if (!evTitle.trim()) {
+      throw new Error('Enter an evidence title.');
     }
+
+    const assignment = evAssignmentId
+      ? assignments.find(
+          item => String(item.id) === String(evAssignmentId)
+        )
+      : null;
+
+    if (evAssignmentId && !assignment) {
+      throw new Error('Selected assignment could not be found.');
+    }
+
+    const evidenceRecord = {
+      organisation_id: organisation.id,
+      assignment_id: assignment?.id || null,
+      title: evTitle.trim(),
+      description: evDesc.trim() || null,
+      evidence_type: 'delivery_note',
+      outcome_status: evOutcome,
+      verification_status:
+        evOutcome === 'verified' ? 'verified' : 'pending'
+    };
+
+    const { error } = await supabase
+      .from('evidence')
+      .insert(evidenceRecord);
+
+    if (error) throw error;
+
+    setEvAssignmentId('');
+    setEvTitle('');
+    setEvDesc('');
+    setEvOutcome('delivered');
+    setShowEvidence(false);
+
+    await loadWorkspace();
+
+    notify('Evidence saved successfully.', 'success');
+  } catch (error) {
+    notify(
+      error.message || 'Could not save evidence.',
+      'error'
+    );
+  } finally {
+    setBusy(false);
   }
+}
 
   async function matchResource(resourceId, needId) {
     if (!organisation) return;
