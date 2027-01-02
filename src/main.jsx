@@ -1237,66 +1237,67 @@ async function createEvidence(e) {
         </Modal>
       )}
 
-      {showEvidence && (
-        <Modal title="Add evidence" close={() => setShowEvidence(false)}>
-          <form onSubmit={createEvidence} className="form-stack">
-            <label>Related assignment
-              <select required value={evAssignmentId}
-                onChange={e => setEvAssignmentId(e.target.value)}>
-                <option value="">Select an assignment</option>
-                {assignments.map(item => (
-                  <option key={item.id} value={item.id}>
-                    {item.title || 'Untitled assignment'}
-                    {' — '}
-                    {statusLabel(item.assignment_status)}
-                  </option>
-                ))}
-              </select>
-            </label>
+      
+{showEvidence && (
+  <Modal title="Add evidence" close={() => setShowEvidence(false)}>
+    <form onSubmit={createEvidence} className="form-stack">
 
-            {evAssignmentId && (
-              <p className="safety">
-                Related need: {
-                  assignments.find(a => String(a.id) === String(evAssignmentId))
-                    ?.need_id
-                    ? needs.find(n =>
-                        n.id === assignments.find(
-                          a => String(a.id) === String(evAssignmentId)
-                        )?.need_id
-                      )?.title || 'Linked need'
-                    : 'No linked need found'
-                }
-              </p>
-            )}
+      <label>Related assignment (optional)
+        <select
+          value={evAssignmentId}
+          onChange={e => setEvAssignmentId(e.target.value)}
+        >
+          <option value="">No assignment linked</option>
+          {assignments.map(item => (
+            <option key={item.id} value={item.id}>
+              {item.title || 'Untitled assignment'}
+              {' — '}
+              {statusLabel(item.status)}
+            </option>
+          ))}
+        </select>
+      </label>
 
-            <label>Evidence title
-              <input required value={evTitle}
-                onChange={e => setEvTitle(e.target.value)} />
-            </label>
+      <label>Evidence title
+        <input
+          required
+          value={evTitle}
+          onChange={e => setEvTitle(e.target.value)}
+          placeholder="e.g. School stationery delivered"
+        />
+      </label>
 
-            <label>What happened?
-              <textarea rows="3" value={evDesc}
-                onChange={e => setEvDesc(e.target.value)} />
-            </label>
+      <label>What happened?
+        <textarea
+          rows="3"
+          value={evDesc}
+          onChange={e => setEvDesc(e.target.value)}
+          placeholder="Describe the delivery or outcome"
+        />
+      </label>
 
-            <label>Outcome
-              <select value={evOutcome}
-                onChange={e => setEvOutcome(e.target.value)}>
-                <option value="pending">Pending</option>
-                <option value="delivered">Delivered</option>
-                <option value="verified">Verified</option>
-              </select>
-            </label>
+      <label>Outcome
+        <select
+          value={evOutcome}
+          onChange={e => setEvOutcome(e.target.value)}
+        >
+          <option value="pending">Pending</option>
+          <option value="delivered">Delivered</option>
+        </select>
+      </label>
 
-            <button className="primary" disabled={busy || !assignments.length}>
-              {busy ? 'Saving...' : 'Save evidence'}
-            </button>
-          </form>
-        </Modal>
-      )}
-    </div>
-  );
-}
+      <p className="safety">
+        Submitted evidence will remain pending verification until reviewed.
+        Do not include beneficiary identity numbers or sensitive personal information.
+      </p>
+
+      <button className="primary" disabled={busy}>
+        {busy ? 'Saving...' : 'Submit evidence'}
+      </button>
+
+    </form>
+  </Modal>
+)}
 
 function Brand() {
   return (
