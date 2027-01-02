@@ -2652,4 +2652,3 @@ function SetupScreen() {
   );
 }
 
-createRoot(document.getElementById('root')).render(<App />);
