@@ -269,4 +269,29 @@ function App() {
           <p className="safety">Do not enter beneficiary names, identity numbers, medical details or exact shelter locations.</p>
           <button className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save need'}</button>
         </form></section></div>)}
-      {showDonor && (<div className="modal-backdrop"><section className="modal"><div className="panel-head"><h2>
+      {showDonor && (<div className="modal-backdrop"><section className="modal"><div className="panel-head"><h2>      {showResource && (<div className="modal-backdrop"><section className="modal"><div className="panel-head"><h2>Register resource</h2><button className="close" onClick={() => setShowResource(false)}>×</button></div>
+        <form onSubmit={createResource} className="form-stack">
+          <label>Resource title<input required value={resTitle} onChange={e => setResTitle(e.target.value)} placeholder="e.g. Stationery packs" /></label>
+          <label>Category<select value={resType} onChange={e => setResType(e.target.value)}><option value="essential_resources">Essential resources</option><option value="food">Food</option><option value="clothing">Clothing</option><option value="education">Education</option><option value="health">Health</option></select></label>
+          <label>Quantity (number)<input value={resQty} onChange={e => setResQty(e.target.value)} /></label>
+          <label>Donor (optional)<select value={resDonorId} onChange={e => setResDonorId(e.target.value)}><option value="">No donor / Unknown</option>{donors.map(d => (<option key={d.id} value={d.id}>{d.name}</option>))}</select></label>
+          <label>Location<input value={resLocation} onChange={e => setResLocation(e.target.value)} /></label>
+          <label>Description<textarea rows="2" value={resDesc} onChange={e => setResDesc(e.target.value)} /></label>
+          <button className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save resource'}</button>
+        </form></section></div>)}
+      {showEvidence && (<div className="modal-backdrop"><section className="modal"><div className="panel-head"><h2>Add evidence</h2><button className="close" onClick={() => setShowEvidence(false)}>×</button></div>
+        <form onSubmit={createEvidence} className="form-stack">
+          <label>Need<select required value={evNeedId} onChange={e => setEvNeedId(e.target.value)}><option value="">Select Need</option>{needs.map(n => (<option key={n.id} value={n.id}>{n.title}</option>))}</select></label>
+          <label>Title<input required value={evTitle} onChange={e => setEvTitle(e.target.value)} placeholder="e.g. Stationery delivered to Grade 4" /></label>
+          <label>What happened?<Textarea rows="3" value={evDesc} onChange={e => setEvDesc(e.target.value)} placeholder="How many learners? Where? When?" /></label>
+          <label>Outcome<select value={evOutcome} onChange={e => setEvOutcome(e.target.value)}><option value="delivered">Delivered</option><option value="verified">Verified</option><option value="pending">Pending</option></select></label>
+          <button className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save evidence'}</button>
+        </form></section></div>)}
+    </div>
+  );
+}
+function Brand() { return (<div className="brand"><div className="brand-mark"><HeartHandshake size={22} /></div><div><b>HUMANITY OS</b><span>IMPACTLINK ONE</span></div></div>); }
+function Notice({ message }) { return message ? <div className="notice">{message}</div> : null; }
+function Stat({ icon, label, value }) { return (<div className="stat"><div>{icon}</div><span>{label}</span><b>{value}</b></div>); }
+function SetupScreen() { return (<div className="auth-shell"><div className="auth-card"><Brand /><h1>Connect your Supabase project.</h1><p className="muted">Configure VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your deployment environment.</p><div className="notice">Use your Supabase Project URL and anon/publishable key. Never use or publish the service_role key.</div></div></div>); }
+createRoot(document.getElementById('root')).render(<App />);
