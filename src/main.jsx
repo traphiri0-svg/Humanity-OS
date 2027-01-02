@@ -1,273 +1,152 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Activity, BadgeCheck, ClipboardList, FileCheck2, HeartHandshake, LogOut, Package, Plus, RefreshCw, ShieldCheck, Users } from 'lucide-react';
-import { isSupabaseConfigured, supabase } from './supabase.js';
-import './styles.css';
+import { createClient } from '@supabase/supabase-js';
 
-const missions = [['essential_resources','Essential resources'],['employment','Employment'],['disaster_response','Disaster response']];
-const statusLabel = value => (value || 'Not specified').replaceAll('_',' ').replace(/\b\w/g, c => c.toUpperCase());
+const supabase = createClient(
+  import.meta.env.VITE_SUPABASE_URL,
+  import.meta.env.VITE_SUPABASE_ANON_KEY
+);
 
 function App() {
-  const [session, setSession] = useState(null);
-  const [authMode, setAuthMode] = useState('signin');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [displayName, setDisplayName] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
-  const [organisation, setOrganisation] = useState(null);
-  const [orgName, setOrgName] = useState('');
-  const [orgType, setOrgType] = useState('ngo');
-  const [country, setCountry] = useState('South Africa');
+  const [user, setUser] = useState(null);
+  const [orgId, setOrgId] = useState('');
+  const [orgs, setOrgs] = useState([]);
+  const [page, setPage] = useState('dashboard');
   const [needs, setNeeds] = useState([]);
   const [resources, setResources] = useState([]);
   const [donors, setDonors] = useState([]);
-  const [showCreate, setShowCreate] = useState(false);
-  const [showDonor, setShowDonor] = useState(false);
-  const [showResource, setShowResource] = useState(false);
-  const [title, setTitle] = useState('');
-  const [mission, setMission] = useState('essential_resources');
-  const [description, setDescription] = useState('');
-  const [location, setLocation] = useState('');
-  const [quantity, setQuantity] = useState('');
-  const [priority, setPriority] = useState('medium');
-  const [filter, setFilter] = useState('all');
-  // Donor form
-  const [donorName, setDonorName] = useState('');
-  const [donorPhone, setDonorPhone] = useState('');
-  const [donorEmail, setDonorEmail] = useState('');
-  const [donorType, setDonorType] = useState('Individual');
-  const [donorLocation, setDonorLocation] = useState('Orange Farm, Gauteng');
-  // Resource form
-  const [resTitle, setResTitle] = useState('');
-  const [resType, setResType] = useState('essential_resources');
-  const [resQty, setResQty] = useState('50');
-  const [resLocation, setResLocation] = useState('Orange Farm, Gauteng');
-  const [resDonorId, setResDonorId] = useState('');
-  const [resDesc, setResDesc] = useState('');
+  const [evidence, setEvidence] = useState([]);
+  const [msg, setMsg] = useState('');
 
+  // Auth + Orgs
   useEffect(() => {
-    if (!supabase) return;
-    let mounted = true;
-    supabase.auth.getSession().then(({ data, error }) => {
-      if (!mounted) return;
-      if (error) { setMessage(error.message); return; }
-      setSession(data.session);
-    });
-    const { data: listener } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
-    return () => { mounted = false; listener.subscription.unsubscribe(); };
+    supabase.auth.getSession().then(({ data }) => setUser(data.session?.user || null));
+    const { data: listener } = supabase.auth.onAuthStateChange((_e, s) => setUser(s?.user || null));
+    return () => listener.subscription.unsubscribe();
   }, []);
 
   useEffect(() => {
-    if (session?.user) loadWorkspace();
-    else { setOrganisation(null); setNeeds([]); setResources([]); setDonors([]); }
-  }, [session?.user?.id]);
+    if (!user) return;
+    (async () => {
+      const { data } = await supabase.from('organisation_members').select('organisation_id, organisations(id, name)').eq('user_id', user.id);
+      const list = (data || []).map(d => ({ id: d.organisation_id, name: d.organisations?.name || d.organisation_id }));
+      setOrgs(list);
+      if (list[0] && !orgId) setOrgId(list[0].id);
+    })();
+  }, [user]);
 
-  async function loadWorkspace() {
-    if (!supabase || !session?.user) return;
-    setBusy(true); setMessage('');
-    try {
-      const { data: memberships, error: memberError } = await supabase.from('organisation_members').select('organisation_id, role').eq('user_id', session.user.id);
-      if (memberError) throw memberError;
-      const organisationIds = (memberships || []).map(i => i.organisation_id);
-      if (!organisationIds.length) { setOrganisation(null); setNeeds([]); setResources([]); setDonors([]); return; }
-      const { data: orgs, error: orgError } = await supabase.from('organisations').select('id, name, organisation_type, country, created_at').in('id', organisationIds).order('created_at', { ascending: true });
-      if (orgError) throw orgError;
-      const org = orgs?.[0] || null; setOrganisation(org);
-      if (!org) { setNeeds([]); setResources([]); setDonors([]); return; }
-      const [{ data: needRows, error: needError }, { data: resourceRows, error: resourceError }, { data: donorRows }] = await Promise.all([
-        supabase.from('needs').select('*').eq('organisation_id', org.id).order('created_at', { ascending: false }),
-        supabase.from('resources').select('*').eq('organisation_id', org.id).order('created_at', { ascending: false }),
-        supabase.from('donors').select('*').eq('organisation_id', org.id).order('created_at', { ascending: false })
-      ]);
-      if (needError) throw needError;
-      if (resourceError) throw resourceError;
-      setNeeds(needRows || []); setResources(resourceRows || []); setDonors(donorRows || []);
-    } catch (e) { setMessage(e.message || 'Could not load workspace.'); } finally { setBusy(false); }
-  }
+  const loadAll = async () => {
+    if (!orgId) return;
+    const n = await supabase.from('needs').select('*').eq('organisation_id', orgId).order('created_at', { ascending: false });
+    const r = await supabase.from('resources').select('*').eq('organisation_id', orgId).order('created_at', { ascending: false });
+    const d = await supabase.from('donors').select('*').eq('organisation_id', orgId).order('created_at', { ascending: false });
+    const e = await supabase.from('evidence').select('*').eq('organisation_id', orgId).order('created_at', { ascending: false });
+    setNeeds(n.data || []); setResources(r.data || []); setDonors(d.data || []); setEvidence(e.data || []);
+  };
+  useEffect(() => { loadAll(); }, [orgId]);
 
-  async function authenticate(e) {
-    e.preventDefault(); if (!supabase) return;
-    setBusy(true); setMessage('');
-    try {
-      if (authMode === 'signup') {
-        const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { display_name: displayName }, emailRedirectTo: window.location.origin } });
-        if (error) throw error;
-        setMessage(data.session ? 'Account created successfully.' : 'Account created. Check email to confirm, then sign in.');
-      } else { const { error } = await supabase.auth.signInWithPassword({ email, password }); if (error) throw error; }
-    } catch (e) { setMessage(e.message || 'Authentication failed.'); } finally { setBusy(false); }
-  }
+  if (!user) return (
+    <div style={{ padding: 20, fontFamily: 'sans-serif' }}>
+      <h1>HUMANITY OS</h1><p>Please log in to continue.</p>
+      <button onClick={() => supabase.auth.signInWithOAuth({ provider: 'google' })} style={{ padding: 10, background: '#111', color: '#fff', borderRadius: 8 }}>Login with Google</button>
+    </div>
+  );
 
-  async function createOrganisation(e) {
-    e.preventDefault(); if (!supabase) return;
-    setBusy(true); setMessage('');
-    try {
-      const { error } = await supabase.rpc('create_organisation_with_owner', { p_name: orgName.trim(), p_type: orgType, p_region: country.trim() });
-      if (error) throw error;
-      setOrgName(''); setMessage('Organisation created.'); await loadWorkspace();
-    } catch (e) { setMessage(e.message || 'Could not create organisation.'); } finally { setBusy(false); }
-  }
+  const menu = [
+    { id: 'dashboard', label: 'Dashboard' },
+    { id: 'needs', label: 'Needs' },
+    { id: 'donors', label: 'Donors' },
+    { id: 'resources', label: 'Resources' },
+    { id: 'evidence', label: 'Evidence & Outcomes' },
+  ];
 
-  async function createNeed(e) {
-    e.preventDefault(); if (!supabase || !organisation || !session?.user) return;
-    setBusy(true); setMessage('');
-    try {
-      const reference = `IL-${Date.now().toString().slice(-8)}`;
-      const { error } = await supabase.from('needs').insert({ reference_code: reference, organisation_id: organisation.id, mission, title: title.trim(), description: description.trim(), general_location: location.trim(), quantity_label: quantity.trim() || null, priority, created_by: session.user.id });
-      if (error) throw error;
-      setTitle(''); setDescription(''); setLocation(''); setQuantity(''); setPriority('medium'); setShowCreate(false);
-      await loadWorkspace(); setMessage('Need registered successfully.');
-    } catch (e) { setMessage(e.message || 'Could not save need.'); } finally { setBusy(false); }
-  }
-
-  async function createDonor(e) {
-    e.preventDefault(); if (!supabase || !organisation) return;
-    setBusy(true); setMessage('');
-    try {
-      const { error } = await supabase.from('donors').insert({ organisation_id: organisation.id, name: donorName.trim(), donor_type: donorType, phone: donorPhone.trim() || null, email: donorEmail.trim() || null, location: donorLocation.trim() || null });
-      if (error) throw error;
-      setDonorName(''); setDonorPhone(''); setDonorEmail(''); setDonorLocation('Orange Farm, Gauteng'); setShowDonor(false);
-      await loadWorkspace(); setMessage('Donor registered successfully.');
-    } catch (e) { setMessage('Donor save failed: ' + (e.message || '') + ' — Make sure the donors table exists in Supabase.'); } finally { setBusy(false); }
-  }
-
-  async function createResource(e) {
-    e.preventDefault(); if (!supabase || !organisation) return;
-    setBusy(true); setMessage('');
-    try {
-      const { error } = await supabase.from('resources').insert({ organisation_id: organisation.id, title: resTitle.trim(), resource_type: resType, description: resDesc.trim() || (resQty + ' packs'), general_location: resLocation.trim(), quantity_label: resQty + ' packs', availability_status: 'available', donor_id: resDonorId || null, created_by: session.user?.id });
-      if (error) throw error;
-      setResTitle(''); setResQty('50'); setResDesc(''); setResDonorId(''); setShowResource(false);
-      await loadWorkspace(); setMessage('Resource registered successfully.');
-    } catch (e) { setMessage(e.message || 'Could not save resource.'); } finally { setBusy(false); }
-  }
-
-  async function matchResource(resourceId, needId) {
-    if (!supabase || !organisation) return;
-    try {
-      const { error } = await supabase.from('resource_matches').insert({ organisation_id: organisation.id, need_id: needId, resource_id: resourceId, status: 'matched' });
-      if (error) throw error;
-      await supabase.from('resources').update({ availability_status: 'allocated' }).eq('id', resourceId);
-      await loadWorkspace(); setMessage('Resource matched to need!');
-    } catch (e) { setMessage('Match failed: ' + e.message + ' — Make sure resource_matches table exists.'); }
-  }
-
-  async function signOut() { if (!supabase) return; const { error } = await supabase.auth.signOut(); if (error) setMessage(error.message); }
-
-  const filteredNeeds = useMemo(() => filter === 'all' ? needs : needs.filter(i => i.mission === filter), [needs, filter]);
-  const verified = needs.filter(i => i.status === 'verified').length;
-  const active = needs.filter(i => !['verified','closed','cancelled'].includes(i.status)).length;
-
-  if (!isSupabaseConfigured || !supabase) return <SetupScreen />;
-  if (!session) {
-    return (
-      <div className="auth-shell"><div className="auth-card"><Brand />
-        <p className="eyebrow">SECURE WORKSPACE ACCESS</p>
-        <h1>{authMode === 'signin' ? 'Welcome back.' : 'Create your account.'}</h1>
-        <p className="muted">Sign in to access the HUMANITY OS coordination workspace.</p>
-        <form onSubmit={authenticate} className="form-stack">
-          {authMode === 'signup' && (<label>Your name<input value={displayName} onChange={e => setDisplayName(e.target.value)} required autoComplete="name" /></label>)}
-          <label>Email address<input type="email" value={email} onChange={e => setEmail(e.target.value)} required autoComplete="email" /></label>
-          <label>Password<input type="password" value={password} onChange={e => setPassword(e.target.value)} required minLength="8" autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} /></label>
-          <button className="primary" disabled={busy}>{busy ? 'Please wait…' : authMode === 'signin' ? 'Sign in' : 'Create account'}</button>
-        </form>
-        <button className="link-button" onClick={() => { setAuthMode(authMode === 'signin' ? 'signup' : 'signin'); setMessage(''); }}>{authMode === 'signin' ? 'New here? Create an account' : 'Already registered? Sign in'}</button>
-        <Notice message={message} /><p className="safety">Your account is protected by Supabase authentication and database access policies.</p>
-      </div></div>
-    );
-  }
+  const availableResources = resources.filter(r => (r.availability_status || 'available') === 'available');
 
   return (
-    <div className="shell">
-      <aside className="sidebar"><Brand />
-        <div className="nav-caption">WORKSPACE</div>
-        <div className="nav-current"><Activity size={17} /> Overview</div>
-        <div className="nav-current"><ClipboardList size={17} /> Needs & requests</div>
-        <div className="nav-current"><Package size={17} /> Resources ({resources.length})</div>
-        <div className="nav-current"><Users size={17} /> Donors ({donors.length})</div>
-        <div className="nav-current"><FileCheck2 size={17} /> Evidence & outcomes</div>
-        <div className="sidebar-bottom"><div className="safe-card"><ShieldCheck size={18} /><b>Responsible impact</b><p>Use demonstration data until privacy and security reviews are complete.</p></div>
-        <button className="logout" onClick={signOut}><LogOut size={16} /> Sign out</button></div>
-      </aside>
-      <main className="main">
-        <header className="topbar"><span>Workspace / <b>Overview</b></span><span className="live-pill">SUPABASE CONNECTED</span></header>
-        <div className="page">
-          <div className="welcome"><div><p className="eyebrow">GLOBAL IMPACT COORDINATION</p><h1>Make action count.</h1><p className="muted">Connect real needs with resources, coordinated action and accountable outcomes.</p></div>
-            {organisation && (<div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button className="primary" onClick={() => setShowCreate(true)}><Plus size={17} /> Register a need</button>
-              <button className="primary" onClick={() => setShowDonor(true)}><Plus size={17} /> Register donor</button>
-              <button className="primary" onClick={() => setShowResource(true)}><Plus size={17} /> Register resource</button>
-            </div>)}
-          </div>
-          <Notice message={message} />
-          {!organisation ? (
-            <section className="panel setup-panel"><h2>Create your organisation workspace</h2><p className="muted">Your first organisation will be created with you as its owner.</p>
-              <form onSubmit={createOrganisation} className="form-stack">
-                <label>Organisation name<input required value={orgName} onChange={e => setOrgName(e.target.value)} placeholder="e.g. HUMANITY OS Pilot" /></label>
-                <label>Organisation type<select value={orgType} onChange={e => setOrgType(e.target.value)}><option value="ngo">NGO</option><option value="business">Business</option><option value="government">Government</option><option value="community_group">Community group</option><option value="service_provider">Service provider</option><option value="other">Other</option></select></label>
-                <label>Country<input required value={country} onChange={e => setCountry(e.target.value)} placeholder="e.g. South Africa" /></label>
-                <button className="primary" disabled={busy}>{busy ? 'Creating…' : 'Create organisation'}</button>
-              </form></section>
-          ) : (<>
-            <div className="org-line"><div><span className="muted">ORGANISATION</span><b>{organisation.name}</b></div><span className="status">{statusLabel(organisation.organisation_type)} {' · '} {organisation.country || 'Country not set'}</span><button className="refresh" onClick={loadWorkspace} disabled={busy}><RefreshCw size={15} /> Refresh</button></div>
-            <div className="stats">
-              <Stat icon={<ClipboardList />} label="Registered needs" value={needs.length} />
-              <Stat icon={<Activity />} label="Active requests" value={active} />
-              <Stat icon={<Package />} label="Available resources" value={resources.filter(i => i.availability_status === 'available').length} />
-              <Stat icon={<Users />} label="Donors" value={donors.length} />
-              <Stat icon={<BadgeCheck />} label="Verified outcomes" value={verified} />
+    <div style={{ display: 'flex', minHeight: '100vh', fontFamily: 'sans-serif', background: '#f6f7f9' }}>
+      <div style={{ width: 220, background: '#111827', color: '#fff', padding: 16 }}>
+        <h2>HUMANITY OS</h2>
+        <select value={orgId} onChange={e => setOrgId(e.target.value)} style={{ width: '100%', padding: 8, marginBottom: 12 }}>
+          {orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+        </select>
+        {menu.map(m => (
+          <div key={m.id} onClick={() => setPage(m.id)} style={{ padding: 10, borderRadius: 8, cursor: 'pointer', background: page === m.id ? '#2563eb' : 'transparent', marginBottom: 6 }}>{m.label}</div>
+        ))}
+        <button onClick={() => supabase.auth.signOut()} style={{ marginTop: 20, padding: 8, width: '100%' }}>Logout</button>
+      </div>
+
+      <div style={{ flex: 1, padding: 20 }}>
+        {msg && <p>{msg}</p>}
+
+        {page === 'dashboard' && (
+          <div>
+            <h1>Dashboard</h1>
+            <div style={{ display: 'flex', gap: 12 }}>
+              <Card title="Registered needs" value={needs.length} />
+              <Card title="Available resources" value={availableResources.length} />
+              <Card title="Donors" value={donors.length} />
+              <Card title="Evidence" value={evidence.length} />
             </div>
-            <section className="panel"><div className="panel-head"><div><h2>Needs & requests</h2><p className="muted">Records saved in your Supabase database.</p></div>
-              <select value={filter} onChange={e => setFilter(e.target.value)}><option value="all">All missions</option>{missions.map(([v,l]) => (<option key={v} value={v}>{l}</option>))}</select></div>
-              {busy && <p className="muted">Loading…</p>}
-              {!busy && filteredNeeds.length === 0 && (<div className="empty">No needs yet. Register your first coordination request.</div>)}
-              <div className="need-list">{filteredNeeds.map(item => (<article className="need" key={item.id}><div><b>{item.title}</b><span>{item.reference_code} {' · '} {statusLabel(item.mission)} {' · '} {item.general_location}</span><small>{item.quantity_label || 'Quantity not specified'} {' · Priority: '} {statusLabel(item.priority)}</small></div><span className={`status ${item.status || ''}`}>{statusLabel(item.status)}</span></article>))}</div>
-            </section>
-            <section className="panel resource-panel"><div className="panel-head"><div><h2>Donors</h2><p className="muted">Donors who provide resources.</p></div><button className="primary" onClick={() => setShowDonor(true)}><Plus size={15} /> Add donor</button></div>
-              {donors.length === 0 ? (<p className="empty">No donors yet. Register your first donor.</p>) : donors.map(d => (<article className="need" key={d.id}><div><b>{d.name}</b><span>{statusLabel(d.donor_type)} {' · '} {d.location || ''}</span><small>{d.phone || ''} {d.email ? ' · ' + d.email : ''}</small></div><span className="status">{statusLabel(d.donor_type)}</span></article>))}
-            </section>
-            <section className="panel resource-panel"><div className="panel-head"><div><h2>Resources</h2><p className="muted">Your organisation's resource records.</p></div><button className="primary" onClick={() => setShowResource(true)}><Plus size={15} /> Add resource</button></div>
-              {resources.length === 0 ? (<p className="empty">No resources registered yet. Tap Add resource.</p>) : resources.map(item => (<article className="need" key={item.id}><div><b>{item.title}</b><span>{statusLabel(item.resource_type)} {' · '} {item.general_location}</span><small>{item.quantity_label || 'Quantity not specified'} {' · '} {statusLabel(item.availability_status)}</small><div style={{ marginTop: 6, display: 'flex', gap: 6, flexWrap: 'wrap' }}>{needs.filter(n => n.status !== 'closed').map(n => (<button key={n.id} className="refresh" onClick={() => matchResource(item.id, n.id)}>Match to: {n.title}</button>))}</div></div><span className="status">{statusLabel(item.availability_status)}</span></article>))}
-            </section>
-          </>)}
-          <footer>HUMANITY OS · IMPACTLINK ONE<span>Version 0.3 · Donors + Resources module</span></footer>
-        </div>
-      </main>
-      {showCreate && (<div className="modal-backdrop"><section className="modal"><div className="panel-head"><h2>Register a need</h2><button className="close" onClick={() => setShowCreate(false)}>×</button></div>
-        <form onSubmit={createNeed} className="form-stack">
-          <label>Request title<input required value={title} onChange={e => setTitle(e.target.value)} /></label>
-          <label>Mission<select value={mission} onChange={e => setMission(e.target.value)}>{missions.map(([v,l]) => (<option key={v} value={v}>{l}</option>))}</select></label>
-          <label>Description<textarea required rows="3" value={description} onChange={e => setDescription(e.target.value)} /></label>
-          <label>General location<input required value={location} onChange={e => setLocation(e.target.value)} placeholder="City / region only" /></label>
-          <label>Quantity / scope<input value={quantity} onChange={e => setQuantity(e.target.value)} /></label>
-          <label>Priority<select value={priority} onChange={e => setPriority(e.target.value)}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="urgent">Urgent</option></select></label>
-          <p className="safety">Do not enter beneficiary names, identity numbers, medical details or exact shelter locations.</p>
-          <button className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save need'}</button>
-        </form></section></div>)}
-      {showDonor && (<div className="modal-backdrop"><section className="modal"><div className="panel-head"><h2>Register donor</h2><button className="close" onClick={() => setShowDonor(false)}>×</button></div>
-        <form onSubmit={createDonor} className="form-stack">
-          <label>Donor name<input required value={donorName} onChange={e => setDonorName(e.target.value)} placeholder="e.g. Orange Farm Church" /></label>
-          <label>Type<select value={donorType} onChange={e => setDonorType(e.target.value)}><option>Individual</option><option>Business</option><option>Church</option><option>School</option><option>NGO</option></select></label>
-          <label>Phone<input value={donorPhone} onChange={e => setDonorPhone(e.target.value)} /></label>
-          <label>Email<input type="email" value={donorEmail} onChange={e => setDonorEmail(e.target.value)} /></label>
-          <label>Location<input value={donorLocation} onChange={e => setDonorLocation(e.target.value)} /></label>
-          <button className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save donor'}</button>
-        </form></section></div>)}
-      {showResource && (<div className="modal-backdrop"><section className="modal"><div className="panel-head"><h2>Register resource</h2><button className="close" onClick={() => setShowResource(false)}>×</button></div>
-        <form onSubmit={createResource} className="form-stack">
-          <label>Resource title<input required value={resTitle} onChange={e => setResTitle(e.target.value)} placeholder="e.g. Stationery packs" /></label>
-          <label>Category<select value={resType} onChange={e => setResType(e.target.value)}><option value="essential_resources">Essential resources</option><option value="food">Food</option><option value="clothing">Clothing</option><option value="education">Education</option><option value="health">Health</option></select></label>
-          <label>Quantity (number)<input value={resQty} onChange={e => setResQty(e.target.value)} /></label>
-          <label>Donor (optional)<select value={resDonorId} onChange={e => setResDonorId(e.target.value)}><option value="">No donor / Unknown</option>{donors.map(d => (<option key={d.id} value={d.id}>{d.name}</option>))}</select></label>
-          <label>Location<input value={resLocation} onChange={e => setResLocation(e.target.value)} /></label>
-          <label>Description<textarea rows="2" value={resDesc} onChange={e => setResDesc(e.target.value)} /></label>
-          <button className="primary" disabled={busy}>{busy ? 'Saving…' : 'Save resource'}</button>
-        </form></section></div>)}
+            <button onClick={loadAll} style={{ marginTop: 12, padding: 8 }}>Refresh</button>
+            <h3>Recent Needs</h3>
+            {needs.slice(0, 5).map(n => <div key={n.id} style={box}><b>{n.title}</b> — {n.description} • {n.status}</div>)}
+          </div>
+        )}
+
+        {page === 'needs' && <NeedsPage supabase={supabase} orgId={orgId} needs={needs} onDone={loadAll} setMsg={setMsg} />}
+        {page === 'donors' && <DonorsPage supabase={supabase} orgId={orgId} donors={donors} onDone={loadAll} setMsg={setMsg} />}
+        {page === 'resources' && <ResourcesPage supabase={supabase} orgId={orgId} resources={resources} needs={needs} onDone={loadAll} setMsg={setMsg} />}
+        {page === 'evidence' && <EvidencePage supabase={supabase} orgId={orgId} evidence={evidence} needs={needs} onDone={loadAll} setMsg={setMsg} />}
+      </div>
     </div>
   );
 }
-function Brand() { return (<div className="brand"><div className="brand-mark"><HeartHandshake size={22} /></div><div><b>HUMANITY OS</b><span>IMPACTLINK ONE</span></div></div>); }
-function Notice({ message }) { return message ? <div className="notice">{message}</div> : null; }
-function Stat({ icon, label, value }) { return (<div className="stat"><div>{icon}</div><span>{label}</span><b>{value}</b></div>); }
-function SetupScreen() { return (<div className="auth-shell"><div className="auth-card"><Brand /><h1>Connect your Supabase project.</h1><p className="muted">Configure VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your deployment environment.</p><div className="notice">Use your Supabase Project URL and anon/publishable key. Never use or publish the service_role key.</div></div></div>); }
-createRoot(document.getElementById('root')).render(<App />);
+
+function Card({ title, value }) {
+  return <div style={{ background: '#fff', padding: 16, borderRadius: 12, minWidth: 150 }}><div>{title}</div><h2>{value}</h2></div>;
+}
+const box = { background: '#fff', padding: 12, borderRadius: 10, marginBottom: 8 };
+const input = { padding: 8, width: '100%', boxSizing: 'border-box' };
+
+function NeedsPage({ supabase, orgId, needs, onDone, setMsg }) {
+  const [form, setForm] = useState({ title: '', description: '', category: 'education', urgency: 'medium' });
+  const submit = async (e) => {
+    e.preventDefault();
+    const { error } = await supabase.from('needs').insert([{ organisation_id: orgId, title: form.title, description: form.description, category: form.category, urgency: form.urgency, status: 'open' }]);
+    if (error) setMsg('Error: ' + error.message); else { setMsg('Need created.'); setForm({ title: '', description: '', category: 'education', urgency: 'medium' }); onDone(); }
+  };
+  return <div><h2>Needs</h2>
+    <form onSubmit={submit} style={{ display: 'grid', gap: 8, maxWidth: 500, background: '#fff', padding: 16, borderRadius: 12 }}>
+      <input style={input} placeholder="Title - e.g. School stationery" value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} />
+      <textarea style={input} placeholder="Description" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
+      <button style={{ padding: 10, background: '#2563eb', color: '#fff', border: 0, borderRadius: 8 }}>Add Need</button>
+    </form>
+    <h3>All Needs ({needs.length})</h3>
+    {needs.map(n => <div key={n.id} style={box}><b>{n.title}</b> — {n.description} • {n.status}</div>)}
+  </div>;
+}
+
+function DonorsPage({ supabase, orgId, donors, onDone, setMsg }) {
+  const [form, setForm] = useState({ name: '', email: '', phone: '', donor_type: 'individual' });
+  const submit = async (e) => {
+    e.preventDefault();
+    const { error } = await supabase.from('donors').insert([{ organisation_id: orgId, name: form.name, email: form.email, phone: form.phone, donor_type: form.donor_type }]);
+    if (error) setMsg('Error: ' + error.message); else { setMsg('Donor registered successfully.'); setForm({ name: '', email: '', phone: '', donor_type: 'individual' }); onDone(); }
+  };
+  return <div><h2>Donors</h2>
+    <form onSubmit={submit} style={{ display: 'grid', gap: 8, maxWidth: 500, background: '#fff', padding: 16, borderRadius: 12 }}>
+      <input style={input} placeholder="Donor Name" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} required />
+      <input style={input} placeholder="Email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} />
+      <input style={input} placeholder="Phone" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} />
+      <select style={input} value={form.donor_type} onChange={e => setForm({ ...form, donor_type: e.target.value })}><option value="individual">Individual</option><option value="organisation">Organisation</option><option value="business">Business</option></select>
+      <button style={{ padding: 10, background: '#2563eb', color: '#fff', border: 0, borderRadius: 8 }}>Register Donor</button>
+    </form>
+    <h3>Donors ({donors.length})</h3>
+    {donors.map(d => <div key={d.id} style={box}><b>{d.name}</b> — {d.email} • {d.donor_type}</div>)}
+  </div>;
+}
+
+function ResourcesPage({ supabase, orgId, resources, needs, onDone, setMsg }) {
+  const [form, setForm] = useState({ title: '', description: '', quantity: 1, unit: 'packs', donor_id: '' });
+  const [donors, setDonors] = useState([]);
+  useEffect(() => { sup
