@@ -573,7 +573,7 @@ function App() {
     }
   }
 
-  // OWNER EVIDENCE VERIFICATION WITH AUDIT TRAIL
+  // OWNER EVIDENCE VERIFICATION WITH PERMANENT REJECTION REASON
   async function reviewEvidence(evidenceId, decision) {
     if (!organisation || !session?.user) {
       notify('You must be signed in to review evidence.', 'error');
@@ -604,16 +604,16 @@ function App() {
       return;
     }
 
-    let rejectionReason = '';
+    let rejectionReason = null;
 
     if (decision === 'rejected') {
-      rejectionReason = window.prompt(
+      const response = window.prompt(
         'Enter the reason for rejecting this evidence:'
       );
 
-      if (rejectionReason === null) return;
+      if (response === null) return;
 
-      rejectionReason = rejectionReason.trim();
+      rejectionReason = response.trim();
 
       if (!rejectionReason) {
         notify('A rejection reason is required.', 'error');
@@ -630,7 +630,8 @@ function App() {
         .update({
           verification_status: decision,
           reviewed_by: session.user.id,
-          reviewed_at: new Date().toISOString()
+          reviewed_at: new Date().toISOString(),
+          rejection_reason: rejectionReason
         })
         .eq('id', evidenceId)
         .eq('organisation_id', organisation.id)
@@ -651,7 +652,7 @@ function App() {
       notify(
         decision === 'verified'
           ? 'Evidence approved successfully. Audit record saved.'
-          : `Evidence rejected. Reason: ${rejectionReason}`,
+          : 'Evidence rejected successfully. Rejection reason saved.',
         'success'
       );
     } catch (error) {
@@ -1385,6 +1386,14 @@ function App() {
                             <small>{ev.description}</small>
                           )}
 
+                          {ev.verification_status === 'rejected' && (
+                            <div className="verification-details">
+                              <small>
+                                Rejection reason: {ev.rejection_reason || 'No reason recorded'}
+                              </small>
+                            </div>
+                          )}
+
                           {(ev.verification_status === 'verified' ||
                             ev.verification_status === 'rejected') && (
                             <div className="verification-details">
@@ -1439,7 +1448,7 @@ function App() {
 
               <footer>
                 HUMANITY OS · IMPACTLINK ONE
-                <span>Version 1.4 · Evidence audit trail</span>
+                <span>Version 1.5 · Evidence review and rejection reasons</span>
               </footer>
             </>
           )}
