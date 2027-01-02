@@ -141,78 +141,120 @@ function App() {
     setAllocations([]);
   }
 
-  
-async function loadWorkspace() {
-  if (!supabase || !session?.user) return;
+  async function loadWorkspace() {
+    if (!supabase || !session?.user) return;
 
-  setBusy(true);
-  setMessage('');
+    setBusy(true);
+    setMessage('');
 
-  try {
-    const { data: memberships, error: memberError } = await supabase
-      .from('organisation_members')
-      .select('organisation_id, role')
-      .eq('user_id', session.user.id);
+    try {
+      const { data: memberships, error: memberError } = await supabase
+        .from('organisation_members')
+        .select('organisation_id, role')
+        .eq('user_id', session.user.id);
 
-    if (memberError) throw memberError;
+      if (memberError) throw memberError;
 
-    const ids = (memberships || []).map(item => item.organisation_id);
+      const ids = (memberships || []).map(
+        item => item.organisation_id
+      );
 
-    if (!ids.length) {
-      clearWorkspace();
-      return;
-    }
+      if (!ids.length) {
+        clearWorkspace();
+        return;
+      }
 
-    const { data: orgs, error: orgError } = await supabase
-      .from('organisations')
-      .select('id, name, organisation_type, country, created_at')
-      .in('id', ids)
-      .order('created_at', { ascending: true });
+      const { data: orgs, error: orgError } = await supabase
+        .from('organisations')
+        .select('id, name, organisation_type, country, created_at')
+        .in('id', ids)
+        .order('created_at', { ascending: true });
 
-    if (orgError) throw orgError;
+      if (orgError) throw orgError;
 
-    const org = orgs?.[0] || null;
+      const org = orgs?.[0] || null;
 
-    if (!org) {
-      clearWorkspace();
-      return;
-    }
+      if (!org) {
+        clearWorkspace();
+        return;
+      }
 
-    setOrganisation(org);
+      setOrganisation(org);
 
-    const queries = [
-      ['Needs', supabase.from('needs').select('*').eq('organisation_id', org.id).order('created_at', { ascending: false }), setNeeds],
-      ['Resources', supabase.from('resources').select('*').eq('organisation_id', org.id).order('created_at', { ascending: false }), setResources],
-      ['Donors', supabase.from('donors').select('*').eq('organisation_id', org.id).order('created_at', { ascending: false }), setDonors],
-      ['Assignments', supabase.from('assignments').select('*').eq('assigned_organisation_id', org.id).order('created_at', { ascending: false }), setAssignments],
-      ['Evidence', supabase.from('evidence').select('*').eq('organisation_id', org.id).order('created_at', { ascending: false }), setEvidenceList],
-      ['Allocations', supabase.from('allocations').select('*').order('created_at', { ascending: false }), setAllocations]
-    ];
+      const queries = [
+        [
+          'Needs',
+          supabase.from('needs')
+            .select('*')
+            .eq('organisation_id', org.id)
+            .order('created_at', { ascending: false }),
+          setNeeds
+        ],
+        [
+          'Resources',
+          supabase.from('resources')
+            .select('*')
+            .eq('organisation_id', org.id)
+            .order('created_at', { ascending: false }),
+          setResources
+        ],
+        [
+          'Donors',
+          supabase.from('donors')
+            .select('*')
+            .eq('organisation_id', org.id)
+            .order('created_at', { ascending: false }),
+          setDonors
+        ],
+        [
+          'Assignments',
+          supabase.from('assignments')
+            .select('*')
+            .eq('assigned_organisation_id', org.id)
+            .order('created_at', { ascending: false }),
+          setAssignments
+        ],
+        [
+          'Evidence',
+          supabase.from('evidence')
+            .select('*')
+            .eq('organisation_id', org.id)
+            .order('created_at', { ascending: false }),
+          setEvidenceList
+        ],
+        [
+          'Allocations',
+          supabase.from('allocations')
+            .select('*')
+            .order('created_at', { ascending: false }),
+          setAllocations
+        ]
+      ];
 
-    const results = await Promise.all(
-      queries.map(async ([label, query, setter]) => {
-        try {
-          const { data, error } = await query;
-          if (error) {
+      await Promise.all(
+        queries.map(async ([label, query, setter]) => {
+          try {
+            const { data, error } = await query;
+
+            if (error) {
+              notify(`${label} could not load: ${error.message}`, 'error');
+              setter([]);
+              return;
+            }
+
+            setter(data || []);
+          } catch (error) {
             notify(`${label} could not load: ${error.message}`, 'error');
             setter([]);
-            return;
           }
-          setter(data || []);
-        } catch (error) {
-          notify(`${label} could not load: ${error.message}`, 'error');
-          setter([]);
-        }
-      })
-    );
-
-  } catch (error) {
-    notify(error.message || 'Could not load workspace.', 'error');
-  } finally {
-    setBusy(false);
+        })
+      );
+    } catch (error) {
+      notify(error.message || 'Could not load workspace.', 'error');
+    } finally {
+      setBusy(false);
+    }
   }
-}
-
 
   async function authenticate(e) {
     e.preventDefault();
@@ -399,133 +441,128 @@ async function loadWorkspace() {
     }
   }
 
- async function createAllocation(e) {
-  e.preventDefault();
+  async function createAllocation(e) {
+    e.preventDefault();
 
-  if (!organisation) return;
+    if (!organisation) return;
 
-  const amount = Number(allocQty);
+    const amount = Number(allocQty);
 
-  if (!allocNeedId || !allocResourceId) {
-    notify('Select a need and a resource.', 'error');
-    return;
-  }
-
-  if (!Number.isInteger(amount) || amount < 1) {
-    notify('Enter a valid whole-number quantity.', 'error');
-    return;
-  }
-
-  const selectedNeed = needs.find(
-    item => String(item.id) === String(allocNeedId)
-  );
-
-  const selectedResource = resources.find(
-    item => String(item.id) === String(allocResourceId)
-  );
-
-  if (!selectedNeed || !selectedResource) {
-    notify('Selected need or resource could not be found.', 'error');
-    return;
-  }
-
-  if (selectedResource.availability_status !== 'available') {
-    notify('This resource is not currently available.', 'error');
-    return;
-  }
-
-  setBusy(true);
-  setMessage('');
-
-  try {
-    const { error } = await supabase
-      .from('allocations')
-      .insert({
-        need_id: selectedNeed.id,
-        resource_id: selectedResource.id,
-        quantity: amount,
-        status: 'allocated',
-        notes: allocNotes.trim() || null
-      });
-
-    if (error) throw error;
-
-    setAllocNeedId('');
-    setAllocResourceId('');
-    setAllocQty('1');
-    setAllocNotes('');
-    setShowAllocation(false);
-
-    await loadWorkspace();
-
-    notify('Resource allocated successfully.', 'success');
-  } catch (error) {
-    notify(
-      error.message || 'Could not save allocation.',
-      'error'
-    );
-  } finally {
-    setBusy(false);
-  }
-}
-
-
-async function createEvidence(e) {
-  e.preventDefault();
-
-  if (!organisation) return;
-
-  setBusy(true);
-  setMessage('');
-
-  try {
-    if (!evTitle.trim()) {
-      throw new Error('Enter an evidence title.');
+    if (!allocNeedId || !allocResourceId) {
+      notify('Select a need and a resource.', 'error');
+      return;
     }
 
-    const assignment = evAssignmentId
-      ? assignments.find(
-          item => String(item.id) === String(evAssignmentId)
-        )
-      : null;
-
-    if (evAssignmentId && !assignment) {
-      throw new Error('Selected assignment could not be found.');
+    if (!Number.isInteger(amount) || amount < 1) {
+      notify('Enter a valid whole-number quantity.', 'error');
+      return;
     }
 
-    const { error } = await supabase
-      .from('evidence')
-      .insert({
-        organisation_id: organisation.id,
-        assignment_id: assignment?.id || null,
-        title: evTitle.trim(),
-        description: evDesc.trim() || null,
-        evidence_type: 'delivery_note',
-        outcome_status: evOutcome,
-        verification_status: 'pending'
-      });
-
-    if (error) throw error;
-
-    setEvAssignmentId('');
-    setEvTitle('');
-    setEvDesc('');
-    setEvOutcome('delivered');
-    setShowEvidence(false);
-
-    await loadWorkspace();
-
-    notify('Evidence submitted successfully. Awaiting verification.', 'success');
-
-  } catch (error) {
-    notify(
-      error.message || 'Could not save evidence.',
-      'error'
+    const selectedNeed = needs.find(
+      item => String(item.id) === String(allocNeedId)
     );
-  } finally {
-    setBusy(false);
+
+    const selectedResource = resources.find(
+      item => String(item.id) === String(allocResourceId)
+    );
+
+    if (!selectedNeed || !selectedResource) {
+      notify('Selected need or resource could not be found.', 'error');
+      return;
+    }
+
+    if (selectedResource.availability_status !== 'available') {
+      notify('This resource is not currently available.', 'error');
+      return;
+    }
+
+    setBusy(true);
+    setMessage('');
+
+    try {
+      const { error } = await supabase
+        .from('allocations')
+        .insert({
+          need_id: selectedNeed.id,
+          resource_id: selectedResource.id,
+          quantity: amount,
+          status: 'allocated',
+          notes: allocNotes.trim() || null
+        });
+
+      if (error) throw error;
+
+      setAllocNeedId('');
+      setAllocResourceId('');
+      setAllocQty('1');
+      setAllocNotes('');
+      setShowAllocation(false);
+
+      await loadWorkspace();
+
+      notify('Resource allocated successfully.', 'success');
+    } catch (error) {
+      notify(error.message || 'Could not save allocation.', 'error');
+    } finally {
+      setBusy(false);
+    }
   }
-}
+
+  async function createEvidence(e) {
+    e.preventDefault();
+
+    if (!organisation) return;
+
+    setBusy(true);
+    setMessage('');
+
+    try {
+      if (!evTitle.trim()) {
+        throw new Error('Enter an evidence title.');
+      }
+
+      const assignment = evAssignmentId
+        ? assignments.find(
+            item => String(item.id) === String(evAssignmentId)
+          )
+        : null;
+
+      if (evAssignmentId && !assignment) {
+        throw new Error('Selected assignment could not be found.');
+      }
+
+      const { error } = await supabase
+        .from('evidence')
+        .insert({
+          organisation_id: organisation.id,
+          assignment_id: assignment?.id || null,
+          title: evTitle.trim(),
+          description: evDesc.trim() || null,
+          evidence_type: 'delivery_note',
+          outcome_status: evOutcome,
+          verification_status: 'pending'
+        });
+
+      if (error) throw error;
+
+      setEvAssignmentId('');
+      setEvTitle('');
+      setEvDesc('');
+      setEvOutcome('delivered');
+      setShowEvidence(false);
+
+      await loadWorkspace();
+
+      notify(
+        'Evidence submitted successfully. Awaiting verification.',
+        'success'
+      );
+    } catch (error) {
+      notify(error.message || 'Could not save evidence.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function matchResource(resourceId, needId) {
     if (!organisation) return;
@@ -581,8 +618,8 @@ async function createEvidence(e) {
     [needs, filter]
   );
 
-  const verified = needs.filter(
-    item => item.status === 'verified'
+  const verified = evidenceList.filter(
+    item => item.verification_status === 'verified'
   ).length;
 
   const active = needs.filter(
@@ -611,49 +648,78 @@ async function createEvidence(e) {
         <div className="auth-card">
           <Brand />
           <p className="eyebrow">SECURE WORKSPACE ACCESS</p>
-          <h1>{authMode === 'signin' ? 'Welcome back.' : 'Create your account.'}</h1>
+          <h1>
+            {authMode === 'signin'
+              ? 'Welcome back.'
+              : 'Create your account.'}
+          </h1>
           <p className="muted">Sign in to access HUMANITY OS.</p>
 
           <form onSubmit={authenticate} className="form-stack">
             {authMode === 'signup' && (
               <label>
                 Your name
-                <input required value={displayName}
+                <input
+                  required
+                  value={displayName}
                   onChange={e => setDisplayName(e.target.value)}
-                  autoComplete="name" />
+                  autoComplete="name"
+                />
               </label>
             )}
 
             <label>
               Email address
-              <input type="email" required value={email}
+              <input
+                type="email"
+                required
+                value={email}
                 onChange={e => setEmail(e.target.value)}
-                autoComplete="email" />
+                autoComplete="email"
+              />
             </label>
 
             <label>
               Password
-              <input type="password" required minLength={8}
+              <input
+                type="password"
+                required
+                minLength={8}
                 value={password}
                 onChange={e => setPassword(e.target.value)}
-                autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} />
+                autoComplete={
+                  authMode === 'signin'
+                    ? 'current-password'
+                    : 'new-password'
+                }
+              />
             </label>
 
             <button className="primary" disabled={busy}>
-              {busy ? 'Please wait...' : authMode === 'signin' ? 'Sign in' : 'Create account'}
+              {busy
+                ? 'Please wait...'
+                : authMode === 'signin'
+                  ? 'Sign in'
+                  : 'Create account'}
             </button>
           </form>
 
-          <button className="link-button" onClick={() => {
-            setAuthMode(authMode === 'signin' ? 'signup' : 'signin');
-            setMessage('');
-          }}>
+          <button
+            className="link-button"
+            onClick={() => {
+              setAuthMode(
+                authMode === 'signin' ? 'signup' : 'signin'
+              );
+              setMessage('');
+            }}
+          >
             {authMode === 'signin'
               ? 'New here? Create an account'
               : 'Already registered? Sign in'}
           </button>
 
           <Notice message={message} type={messageType} />
+
           <p className="safety">
             Protected by Supabase authentication and database policies.
           </p>
@@ -669,12 +735,16 @@ async function createEvidence(e) {
         <div className="nav-caption">WORKSPACE</div>
 
         {navigation.map(([id, label, Icon]) => (
-          <button key={id}
-            className={`nav-current ${activeTab === id ? 'selected' : ''}`}
+          <button
+            key={id}
+            className={`nav-current ${
+              activeTab === id ? 'selected' : ''
+            }`}
             onClick={() => {
               setActiveTab(id);
               setMobileMenu(false);
-            }}>
+            }}
+          >
             <Icon size={17} />
             {label}
             {id === 'resources' && ` (${resources.length})`}
@@ -689,8 +759,11 @@ async function createEvidence(e) {
           <div className="safe-card">
             <ShieldCheck size={18} />
             <b>Responsible impact</b>
-            <p>Protect beneficiary information and maintain accountable records.</p>
+            <p>
+              Protect beneficiary information and maintain accountable records.
+            </p>
           </div>
+
           <button className="logout" onClick={signOut}>
             <LogOut size={16} /> Sign out
           </button>
@@ -699,10 +772,17 @@ async function createEvidence(e) {
 
       <main className="main">
         <header className="topbar">
-          <button className="refresh" onClick={() => setMobileMenu(!mobileMenu)}>
+          <button
+            className="refresh"
+            onClick={() => setMobileMenu(!mobileMenu)}
+          >
             <Menu size={19} />
           </button>
-          <span>Workspace / <b>{statusLabel(activeTab)}</b></span>
+
+          <span>
+            Workspace / <b>{statusLabel(activeTab)}</b>
+          </span>
+
           <span className="live-pill">SUPABASE CONNECTED</span>
         </header>
 
@@ -718,26 +798,44 @@ async function createEvidence(e) {
 
             {organisation && (
               <div className="action-buttons">
-                <button className="primary" onClick={() => setShowCreate(true)}>
+                <button
+                  className="primary"
+                  onClick={() => setShowCreate(true)}
+                >
                   <Plus size={16} /> Register need
                 </button>
-                <button className="primary" onClick={() => setShowDonor(true)}>
+
+                <button
+                  className="primary"
+                  onClick={() => setShowDonor(true)}
+                >
                   <Plus size={16} /> Register donor
                 </button>
-                <button className="primary" onClick={() => setShowResource(true)}>
+
+                <button
+                  className="primary"
+                  onClick={() => setShowResource(true)}
+                >
                   <Plus size={16} /> Register resource
                 </button>
-                <button className="primary"
-                  disabled={assignments.length === 0}
-                  onClick={() => setShowEvidence(true)}>
+
+                <button
+                  className="primary"
+                  onClick={() => setShowEvidence(true)}
+                >
                   <Plus size={16} /> Add evidence
                 </button>
-                <button className="primary"
+
+                <button
+                  className="primary"
                   disabled={
                     needs.length === 0 ||
-                    !resources.some(r => r.availability_status === 'available')
+                    !resources.some(
+                      r => r.availability_status === 'available'
+                    )
                   }
-                  onClick={() => setShowAllocation(true)}>
+                  onClick={() => setShowAllocation(true)}
+                >
                   <Plus size={16} /> Allocate resource
                 </button>
               </div>
@@ -753,17 +851,26 @@ async function createEvidence(e) {
                 Your first organisation will be created with you as its owner.
               </p>
 
-              <form onSubmit={createOrganisation} className="form-stack">
+              <form
+                onSubmit={createOrganisation}
+                className="form-stack"
+              >
                 <label>
                   Organisation name
-                  <input required value={orgName}
+                  <input
+                    required
+                    value={orgName}
                     onChange={e => setOrgName(e.target.value)}
-                    placeholder="HUMANITY OS Pilot" />
+                    placeholder="HUMANITY OS Pilot"
+                  />
                 </label>
 
                 <label>
                   Organisation type
-                  <select value={orgType} onChange={e => setOrgType(e.target.value)}>
+                  <select
+                    value={orgType}
+                    onChange={e => setOrgType(e.target.value)}
+                  >
                     <option value="ngo">NGO</option>
                     <option value="business">Business</option>
                     <option value="government">Government</option>
@@ -775,8 +882,11 @@ async function createEvidence(e) {
 
                 <label>
                   Country
-                  <input required value={country}
-                    onChange={e => setCountry(e.target.value)} />
+                  <input
+                    required
+                    value={country}
+                    onChange={e => setCountry(e.target.value)}
+                  />
                 </label>
 
                 <button className="primary" disabled={busy}>
@@ -791,25 +901,63 @@ async function createEvidence(e) {
                   <span className="muted">ORGANISATION</span>
                   <b>{organisation.name}</b>
                 </div>
+
                 <span className="status">
                   {statusLabel(organisation.organisation_type)}
                   {' · '}
                   {organisation.country || 'Country not set'}
                 </span>
-                <button className="refresh" onClick={loadWorkspace} disabled={busy}>
+
+                <button
+                  className="refresh"
+                  onClick={loadWorkspace}
+                  disabled={busy}
+                >
                   <RefreshCw size={15} /> Refresh
                 </button>
               </div>
 
               <div className="stats">
-                <Stat icon={<ClipboardList />} label="Registered needs" value={needs.length} />
-                <Stat icon={<Activity />} label="Active requests" value={active} />
-                <Stat icon={<Package />} label="Available resources" value={available} />
-                <Stat icon={<Users />} label="Donors" value={donors.length} />
-                <Stat icon={<BriefcaseBusiness />} label="Assignments" value={assignments.length} />
-                <Stat icon={<Package />} label="Allocations" value={allocations.length} />
-                <Stat icon={<BadgeCheck />} label="Verified outcomes" value={verified} />
-                <Stat icon={<FileCheck2 />} label="Evidence" value={evidenceList.length} />
+                <Stat
+                  icon={<ClipboardList />}
+                  label="Registered needs"
+                  value={needs.length}
+                />
+                <Stat
+                  icon={<Activity />}
+                  label="Active requests"
+                  value={active}
+                />
+                <Stat
+                  icon={<Package />}
+                  label="Available resources"
+                  value={available}
+                />
+                <Stat
+                  icon={<Users />}
+                  label="Donors"
+                  value={donors.length}
+                />
+                <Stat
+                  icon={<BriefcaseBusiness />}
+                  label="Assignments"
+                  value={assignments.length}
+                />
+                <Stat
+                  icon={<Package />}
+                  label="Allocations"
+                  value={allocations.length}
+                />
+                <Stat
+                  icon={<BadgeCheck />}
+                  label="Verified outcomes"
+                  value={verified}
+                />
+                <Stat
+                  icon={<FileCheck2 />}
+                  label="Evidence"
+                  value={evidenceList.length}
+                />
               </div>
 
               {(activeTab === 'overview' || activeTab === 'needs') && (
@@ -817,31 +965,44 @@ async function createEvidence(e) {
                   <div className="panel-head">
                     <div>
                       <h2>Needs & requests</h2>
-                      <p className="muted">Community coordination requests.</p>
+                      <p className="muted">
+                        Community coordination requests.
+                      </p>
                     </div>
-                    <select value={filter} onChange={e => setFilter(e.target.value)}>
+
+                    <select
+                      value={filter}
+                      onChange={e => setFilter(e.target.value)}
+                    >
                       <option value="all">All missions</option>
                       {missions.map(([value, label]) => (
-                        <option key={value} value={value}>{label}</option>
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
                       ))}
                     </select>
                   </div>
 
                   {filteredNeeds.length === 0 ? (
-                    <div className="empty">No needs registered yet.</div>
+                    <div className="empty">
+                      No needs registered yet.
+                    </div>
                   ) : filteredNeeds.map(item => (
                     <article className="need" key={item.id}>
                       <div>
                         <b>{item.title}</b>
                         <span>
-                          {item.reference_code} · {statusLabel(item.mission)} · {item.general_location}
+                          {item.reference_code} · {statusLabel(item.mission)}
+                          {' · '}{item.general_location}
                         </span>
                         <small>
                           {item.quantity_label || 'Quantity not specified'}
                           {' · Priority: '}{statusLabel(item.priority)}
                         </small>
                       </div>
-                      <span className="status">{statusLabel(item.status)}</span>
+                      <span className="status">
+                        {statusLabel(item.status)}
+                      </span>
                     </article>
                   ))}
                 </section>
@@ -861,21 +1022,22 @@ async function createEvidence(e) {
                   {assignments.length === 0 ? (
                     <p className="empty">
                       No assignments are currently linked to this organisation.
-                      Evidence can only be submitted after an assignment exists.
                     </p>
                   ) : assignments.map(item => (
                     <article className="need" key={item.id}>
                       <div>
                         <b>{item.title || 'Untitled assignment'}</b>
                         <span>
-                          {needs.find(n => n.id === item.need_id)?.title || 'Linked need'}
+                          {item.description || 'No description provided'}
                         </span>
                         <small>
-                          {item.instructions || 'No instructions provided'}
+                          {item.created_at
+                            ? new Date(item.created_at).toLocaleDateString()
+                            : ''}
                         </small>
                       </div>
                       <span className="status">
-                        {statusLabel(item.assignment_status)}
+                        {statusLabel(item.status)}
                       </span>
                     </article>
                   ))}
@@ -887,9 +1049,15 @@ async function createEvidence(e) {
                   <div className="panel-head">
                     <div>
                       <h2>Donors</h2>
-                      <p className="muted">People and organisations providing support.</p>
+                      <p className="muted">
+                        People and organisations providing support.
+                      </p>
                     </div>
-                    <button className="primary" onClick={() => setShowDonor(true)}>
+
+                    <button
+                      className="primary"
+                      onClick={() => setShowDonor(true)}
+                    >
                       <Plus size={15} /> Add donor
                     </button>
                   </div>
@@ -900,8 +1068,14 @@ async function createEvidence(e) {
                     <article className="need" key={d.id}>
                       <div>
                         <b>{d.name}</b>
-                        <span>{statusLabel(d.donor_type)} · {d.location || 'Location not specified'}</span>
-                        <small>{d.phone || ''} {d.email ? ` · ${d.email}` : ''}</small>
+                        <span>
+                          {statusLabel(d.donor_type)}
+                          {' · '}{d.location || 'Location not specified'}
+                        </span>
+                        <small>
+                          {d.phone || ''}
+                          {d.email ? ` · ${d.email}` : ''}
+                        </small>
                       </div>
                     </article>
                   ))}
@@ -913,9 +1087,15 @@ async function createEvidence(e) {
                   <div className="panel-head">
                     <div>
                       <h2>Resources</h2>
-                      <p className="muted">Manage donations and available resources.</p>
+                      <p className="muted">
+                        Manage donations and available resources.
+                      </p>
                     </div>
-                    <button className="primary" onClick={() => setShowResource(true)}>
+
+                    <button
+                      className="primary"
+                      onClick={() => setShowResource(true)}
+                    >
                       <Plus size={15} /> Add resource
                     </button>
                   </div>
@@ -927,7 +1107,8 @@ async function createEvidence(e) {
                       <div>
                         <b>{item.title}</b>
                         <span>
-                          {statusLabel(item.resource_type)} · {item.general_location}
+                          {statusLabel(item.resource_type)}
+                          {' · '}{item.general_location}
                         </span>
                         <small>
                           {item.quantity_label || 'Quantity not specified'}
@@ -937,18 +1118,26 @@ async function createEvidence(e) {
                         {item.availability_status === 'available' && (
                           <div className="match-actions">
                             {needs
-                              .filter(n => !['closed', 'cancelled', 'verified'].includes(n.status))
+                              .filter(n =>
+                                !['closed', 'cancelled', 'verified'].includes(n.status)
+                              )
                               .map(n => (
-                                <button key={n.id} className="refresh"
+                                <button
+                                  key={n.id}
+                                  className="refresh"
                                   disabled={busy}
-                                  onClick={() => matchResource(item.id, n.id)}>
+                                  onClick={() => matchResource(item.id, n.id)}
+                                >
                                   Match to: {n.title}
                                 </button>
                               ))}
                           </div>
                         )}
                       </div>
-                      <span className="status">{statusLabel(item.availability_status)}</span>
+
+                      <span className="status">
+                        {statusLabel(item.availability_status)}
+                      </span>
                     </article>
                   ))}
                 </section>
@@ -963,11 +1152,14 @@ async function createEvidence(e) {
                         Track resources assigned to community needs.
                       </p>
                     </div>
+
                     <button
                       className="primary"
                       disabled={
                         needs.length === 0 ||
-                        !resources.some(r => r.availability_status === 'available')
+                        !resources.some(
+                          r => r.availability_status === 'available'
+                        )
                       }
                       onClick={() => setShowAllocation(true)}
                     >
@@ -976,7 +1168,9 @@ async function createEvidence(e) {
                   </div>
 
                   {allocations.length === 0 ? (
-                    <p className="empty">No allocations registered yet.</p>
+                    <p className="empty">
+                      No allocations registered yet.
+                    </p>
                   ) : allocations.map(a => {
                     const need = needs.find(
                       n => String(n.id) === String(a.need_id)
@@ -994,11 +1188,10 @@ async function createEvidence(e) {
                             {' → '}
                             {need?.title || 'Need'}
                           </b>
-                          <span>
-                            Quantity: {a.quantity}
-                          </span>
+                          <span>Quantity: {a.quantity}</span>
                           {a.notes && <small>{a.notes}</small>}
                         </div>
+
                         <span className="status">
                           {statusLabel(a.status)}
                         </span>
@@ -1008,7 +1201,6 @@ async function createEvidence(e) {
                 </section>
               )}
 
-              
               {(activeTab === 'overview' || activeTab === 'evidence') && (
                 <section className="panel resource-panel">
                   <div className="panel-head">
@@ -1033,7 +1225,6 @@ async function createEvidence(e) {
                       label="Total evidence"
                       value={evidenceList.length}
                     />
-
                     <Stat
                       icon={<Activity />}
                       label="Pending verification"
@@ -1041,7 +1232,6 @@ async function createEvidence(e) {
                         ev => ev.verification_status === 'pending'
                       ).length}
                     />
-
                     <Stat
                       icon={<BadgeCheck />}
                       label="Verified evidence"
@@ -1049,7 +1239,6 @@ async function createEvidence(e) {
                         ev => ev.verification_status === 'verified'
                       ).length}
                     />
-
                     <Stat
                       icon={<AlertCircle />}
                       label="Rejected evidence"
@@ -1101,41 +1290,80 @@ async function createEvidence(e) {
               </footer>
             </>
           )}
-                  </div>
+        </div>
       </main>
 
       {showCreate && (
-        <Modal title="Register a need" close={() => setShowCreate(false)}>
+        <Modal
+          title="Register a need"
+          close={() => setShowCreate(false)}
+        >
           <form onSubmit={createNeed} className="form-stack">
-            <label>Request title
-              <input required value={title} onChange={e => setTitle(e.target.value)} />
+            <label>
+              Request title
+              <input
+                required
+                value={title}
+                onChange={e => setTitle(e.target.value)}
+              />
             </label>
-            <label>Mission
-              <select value={mission} onChange={e => setMission(e.target.value)}>
-                {missions.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+
+            <label>
+              Mission
+              <select
+                value={mission}
+                onChange={e => setMission(e.target.value)}
+              >
+                {missions.map(([v, l]) => (
+                  <option key={v} value={v}>{l}</option>
+                ))}
               </select>
             </label>
-            <label>Description
-              <textarea required rows="3" value={description}
-                onChange={e => setDescription(e.target.value)} />
+
+            <label>
+              Description
+              <textarea
+                required
+                rows="3"
+                value={description}
+                onChange={e => setDescription(e.target.value)}
+              />
             </label>
-            <label>General location
-              <input required value={location} onChange={e => setLocation(e.target.value)} />
+
+            <label>
+              General location
+              <input
+                required
+                value={location}
+                onChange={e => setLocation(e.target.value)}
+              />
             </label>
-            <label>Quantity / scope
-              <input value={quantity} onChange={e => setQuantity(e.target.value)} />
+
+            <label>
+              Quantity / scope
+              <input
+                value={quantity}
+                onChange={e => setQuantity(e.target.value)}
+              />
             </label>
-            <label>Priority
-              <select value={priority} onChange={e => setPriority(e.target.value)}>
+
+            <label>
+              Priority
+              <select
+                value={priority}
+                onChange={e => setPriority(e.target.value)}
+              >
                 <option value="low">Low</option>
                 <option value="medium">Medium</option>
                 <option value="high">High</option>
                 <option value="urgent">Urgent</option>
               </select>
             </label>
+
             <p className="safety">
               Do not enter beneficiary names, identity numbers or sensitive personal information.
             </p>
+
             <button className="primary" disabled={busy}>
               {busy ? 'Saving...' : 'Save need'}
             </button>
@@ -1144,13 +1372,26 @@ async function createEvidence(e) {
       )}
 
       {showDonor && (
-        <Modal title="Register donor" close={() => setShowDonor(false)}>
+        <Modal
+          title="Register donor"
+          close={() => setShowDonor(false)}
+        >
           <form onSubmit={createDonor} className="form-stack">
-            <label>Donor name
-              <input required value={donorName} onChange={e => setDonorName(e.target.value)} />
+            <label>
+              Donor name
+              <input
+                required
+                value={donorName}
+                onChange={e => setDonorName(e.target.value)}
+              />
             </label>
-            <label>Donor type
-              <select value={donorType} onChange={e => setDonorType(e.target.value)}>
+
+            <label>
+              Donor type
+              <select
+                value={donorType}
+                onChange={e => setDonorType(e.target.value)}
+              >
                 <option>Individual</option>
                 <option>Business</option>
                 <option>NGO</option>
@@ -1158,17 +1399,32 @@ async function createEvidence(e) {
                 <option>Other</option>
               </select>
             </label>
-            <label>Phone
-              <input value={donorPhone} onChange={e => setDonorPhone(e.target.value)} />
+
+            <label>
+              Phone
+              <input
+                value={donorPhone}
+                onChange={e => setDonorPhone(e.target.value)}
+              />
             </label>
-            <label>Email
-              <input type="email" value={donorEmail}
-                onChange={e => setDonorEmail(e.target.value)} />
+
+            <label>
+              Email
+              <input
+                type="email"
+                value={donorEmail}
+                onChange={e => setDonorEmail(e.target.value)}
+              />
             </label>
-            <label>Location
-              <input value={donorLocation}
-                onChange={e => setDonorLocation(e.target.value)} />
+
+            <label>
+              Location
+              <input
+                value={donorLocation}
+                onChange={e => setDonorLocation(e.target.value)}
+              />
             </label>
+
             <button className="primary" disabled={busy}>
               {busy ? 'Saving...' : 'Save donor'}
             </button>
@@ -1177,13 +1433,26 @@ async function createEvidence(e) {
       )}
 
       {showResource && (
-        <Modal title="Register resource" close={() => setShowResource(false)}>
+        <Modal
+          title="Register resource"
+          close={() => setShowResource(false)}
+        >
           <form onSubmit={createResource} className="form-stack">
-            <label>Resource title
-              <input required value={resTitle} onChange={e => setResTitle(e.target.value)} />
+            <label>
+              Resource title
+              <input
+                required
+                value={resTitle}
+                onChange={e => setResTitle(e.target.value)}
+              />
             </label>
-            <label>Category
-              <select value={resType} onChange={e => setResType(e.target.value)}>
+
+            <label>
+              Category
+              <select
+                value={resType}
+                onChange={e => setResType(e.target.value)}
+              >
                 <option value="essential_resources">Essential resources</option>
                 <option value="food">Food</option>
                 <option value="clothing">Clothing</option>
@@ -1191,24 +1460,49 @@ async function createEvidence(e) {
                 <option value="health">Health</option>
               </select>
             </label>
-            <label>Quantity
-              <input type="number" min="1" required value={resQty}
-                onChange={e => setResQty(e.target.value)} />
+
+            <label>
+              Quantity
+              <input
+                type="number"
+                min="1"
+                required
+                value={resQty}
+                onChange={e => setResQty(e.target.value)}
+              />
             </label>
-            <label>Donor
-              <select value={resDonorId} onChange={e => setResDonorId(e.target.value)}>
+
+            <label>
+              Donor
+              <select
+                value={resDonorId}
+                onChange={e => setResDonorId(e.target.value)}
+              >
                 <option value="">No donor / Unknown</option>
-                {donors.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                {donors.map(d => (
+                  <option key={d.id} value={d.id}>{d.name}</option>
+                ))}
               </select>
             </label>
-            <label>Location
-              <input required value={resLocation}
-                onChange={e => setResLocation(e.target.value)} />
+
+            <label>
+              Location
+              <input
+                required
+                value={resLocation}
+                onChange={e => setResLocation(e.target.value)}
+              />
             </label>
-            <label>Description
-              <textarea rows="3" value={resDesc}
-                onChange={e => setResDesc(e.target.value)} />
+
+            <label>
+              Description
+              <textarea
+                rows="3"
+                value={resDesc}
+                onChange={e => setResDesc(e.target.value)}
+              />
             </label>
+
             <button className="primary" disabled={busy}>
               {busy ? 'Saving...' : 'Save resource'}
             </button>
@@ -1285,66 +1579,71 @@ async function createEvidence(e) {
         </Modal>
       )}
 
-      
-{showEvidence && (
-  <Modal title="Add evidence" close={() => setShowEvidence(false)}>
-    <form onSubmit={createEvidence} className="form-stack">
-
-      <label>Related assignment (optional)
-        <select
-          value={evAssignmentId}
-          onChange={e => setEvAssignmentId(e.target.value)}
+      {showEvidence && (
+        <Modal
+          title="Add evidence"
+          close={() => setShowEvidence(false)}
         >
-          <option value="">No assignment linked</option>
-          {assignments.map(item => (
-            <option key={item.id} value={item.id}>
-              {item.title || 'Untitled assignment'}
-              {' — '}
-              {statusLabel(item.status)}
-            </option>
-          ))}
-        </select>
-      </label>
+          <form onSubmit={createEvidence} className="form-stack">
+            <label>
+              Related assignment (optional)
+              <select
+                value={evAssignmentId}
+                onChange={e => setEvAssignmentId(e.target.value)}
+              >
+                <option value="">No assignment linked</option>
+                {assignments.map(item => (
+                  <option key={item.id} value={item.id}>
+                    {item.title || 'Untitled assignment'}
+                    {' — '}
+                    {statusLabel(item.status)}
+                  </option>
+                ))}
+              </select>
+            </label>
 
-      <label>Evidence title
-        <input
-          required
-          value={evTitle}
-          onChange={e => setEvTitle(e.target.value)}
-          placeholder="e.g. School stationery delivered"
-        />
-      </label>
+            <label>
+              Evidence title
+              <input
+                required
+                value={evTitle}
+                onChange={e => setEvTitle(e.target.value)}
+                placeholder="e.g. School stationery delivered"
+              />
+            </label>
 
-      <label>What happened?
-        <textarea
-          rows="3"
-          value={evDesc}
-          onChange={e => setEvDesc(e.target.value)}
-          placeholder="Describe the delivery or outcome"
-        />
-      </label>
+            <label>
+              What happened?
+              <textarea
+                rows="3"
+                value={evDesc}
+                onChange={e => setEvDesc(e.target.value)}
+                placeholder="Describe the delivery or outcome"
+              />
+            </label>
 
-      <label>Outcome
-        <select
-          value={evOutcome}
-          onChange={e => setEvOutcome(e.target.value)}
-        >
-          <option value="pending">Pending</option>
-          <option value="delivered">Delivered</option>
-        </select>
-      </label>
+            <label>
+              Outcome
+              <select
+                value={evOutcome}
+                onChange={e => setEvOutcome(e.target.value)}
+              >
+                <option value="pending">Pending</option>
+                <option value="delivered">Delivered</option>
+              </select>
+            </label>
 
-      <p className="safety">
-        Submitted evidence will remain pending verification until reviewed.
-        Do not include beneficiary identity numbers or sensitive personal information.
-      </p>
+            <p className="safety">
+              Submitted evidence will remain pending verification until reviewed.
+              Do not include beneficiary identity numbers or sensitive personal information.
+            </p>
 
-      <button className="primary" disabled={busy}>
-        {busy ? 'Saving...' : 'Submit evidence'}
-      </button>
-
-    </form>
-  </Modal>
+            <button className="primary" disabled={busy}>
+              {busy ? 'Saving...' : 'Submit evidence'}
+            </button>
+          </form>
+        </Modal>
+      )}
     </div>
   );
 }
@@ -1352,7 +1651,9 @@ async function createEvidence(e) {
 function Brand() {
   return (
     <div className="brand">
-      <div className="brand-mark"><HeartHandshake size={22} /></div>
+      <div className="brand-mark">
+        <HeartHandshake size={22} />
+      </div>
       <div>
         <b>HUMANITY OS</b>
         <span>IMPACTLINK ONE</span>
@@ -1363,6 +1664,7 @@ function Brand() {
 
 function Notice({ message, type = 'info' }) {
   if (!message) return null;
+
   return (
     <div className={`notice ${type}`}>
       {type === 'error' && <AlertCircle size={17} />}
@@ -1383,13 +1685,20 @@ function Stat({ icon, label, value }) {
 
 function Modal({ title, close, children }) {
   return (
-    <div className="modal-backdrop" onMouseDown={e => {
-      if (e.target === e.currentTarget) close();
-    }}>
+    <div
+      className="modal-backdrop"
+      onMouseDown={e => {
+        if (e.target === e.currentTarget) close();
+      }}
+    >
       <section className="modal">
         <div className="panel-head">
           <h2>{title}</h2>
-          <button type="button" className="close" onClick={close}>
+          <button
+            type="button"
+            className="close"
+            onClick={close}
+          >
             <X size={18} />
           </button>
         </div>
